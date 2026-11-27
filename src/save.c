@@ -21,6 +21,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "defaults.h"
 #include "log.h"
 #include "save.h"
 #include "ps4/syscall.h"
@@ -58,12 +59,11 @@ static const char *const SAVE_LIBRARIES[] = {
   NULL
 };
 
-#define WORK_DIR "/data/payloads/vaf-install-work"
+#define WORK_DIR SAVE_WORK_DIR
 #define WORK_IMAGE WORK_DIR "/image"
 #define WORK_KEY WORK_DIR "/key.bin"
 #define WORK_MOUNT WORK_DIR "/mnt"
 
-#define PATH_MAX_LEN 1024
 #define COPY_CHUNK (64u * 1024u)
 
 enum key_state {
@@ -212,10 +212,10 @@ static int find_save_dir(char *out, size_t size)
 {
   struct dir_list list;
   char name[256];
-  char candidate[PATH_MAX_LEN];
+  char candidate[VAF_PATH_MAX];
 
   if (dir_open(&list, "/user/home") != 0) {
-    vaf_log("save", "cannot read /user/home (%d)", errno);
+    vafi_log("save", "cannot read /user/home (%d)", errno);
     return 0;
   }
 
@@ -226,21 +226,21 @@ static int find_save_dir(char *out, size_t size)
     }
 
     if (exists(candidate)) {
-      vaf_log("save", "save folder: %s", candidate);
+      vafi_log("save", "save folder: %s", candidate);
       (void)snprintf(out, size, "%s", candidate);
       dir_close(&list);
       return 1;
     }
 
-    vaf_log("save", "no %s", candidate);
+    vafi_log("save", "no %s", candidate);
   }
 
   dir_close(&list);
 
   /* Without a save of its own the app has never created one, and there is
      nothing to write the file into. */
-  vaf_log("save", "there is no " SAVE_TITLE " save under /user/home");
-  vaf_log("save", "open Vue once so it creates the save, then run this payload again");
+  vafi_log("save", "there is no " SAVE_TITLE " save under /user/home");
+  vafi_log("save", "open Vue once so it creates the save, then run this payload again");
   return 0;
 }
 
@@ -256,7 +256,7 @@ static int find_image_name(const char *dir, char *out, size_t size)
   first[0] = '\0';
 
   if (dir_open(&list, dir) != 0) {
-    vaf_log("save", "cannot read %s (%d)", dir, errno);
+    vafi_log("save", "cannot read %s (%d)", dir, errno);
     return -1;
   }
 
@@ -277,7 +277,7 @@ static int find_image_name(const char *dir, char *out, size_t size)
   dir_close(&list);
 
   if (count > 1) {
-    vaf_log("save", "%s holds more than one " IMAGE_PREFIX "* file (the first is %s)",
+    vafi_log("save", "%s holds more than one " IMAGE_PREFIX "* file (the first is %s)",
             dir, first);
     return -1;
   }
@@ -309,18 +309,18 @@ static int load_key(const char *path)
   int fd;
 
   if (file_size(path, &size) != 0) {
-    vaf_log("save", "cannot open %s (%d)", path, errno);
+    vafi_log("save", "cannot open %s (%d)", path, errno);
     return -1;
   }
 
   if (size != KEY_LEN) {
-    vaf_log("save", "%s is %llu bytes; a sealed save key is %u", path, size, KEY_LEN);
+    vafi_log("save", "%s is %llu bytes; a sealed save key is %u", path, size, KEY_LEN);
     return -1;
   }
 
   fd = open(path, O_RDONLY, 0);
   if (fd < 0) {
-    vaf_log("save", "cannot open %s (%d)", path, errno);
+    vafi_log("save", "cannot open %s (%d)", path, errno);
     return -1;
   }
 
@@ -328,18 +328,18 @@ static int load_key(const char *path)
   close(fd);
 
   if (got != (ssize_t)KEY_LEN) {
-    vaf_log("save", "%s could not be read whole", path);
+    vafi_log("save", "%s could not be read whole", path);
     return -1;
   }
 
   if (memcmp(sealed_key, KEY_MAGIC, KEY_MAGIC_LEN) != 0) {
-    vaf_log("save", "%s does not start with " KEY_MAGIC ": it is not a sealed save key",
+    vafi_log("save", "%s does not start with " KEY_MAGIC ": it is not a sealed save key",
             path);
     return -1;
   }
 
   key_keyset = sealed_key[8] | (sealed_key[9] << 8);
-  vaf_log("save", "sealed key: %s (%u bytes, keyset %d)", path, KEY_LEN, key_keyset);
+  vafi_log("save", "sealed key: %s (%u bytes, keyset %d)", path, KEY_LEN, key_keyset);
   return 0;
 }
 
@@ -353,7 +353,7 @@ static int unseal_key(void)
 
   fd = open("/dev/sbl_srv", O_RDWR, 0);
   if (fd < 0) {
-    vaf_log("save", "cannot open /dev/sbl_srv (%d): the key cannot be unsealed", errno);
+    vafi_log("save", "cannot open /dev/sbl_srv (%d): the key cannot be unsealed", errno);
     return KEY_UNAVAILABLE;
   }
 
@@ -366,14 +366,14 @@ static int unseal_key(void)
 
   if (rc < 0) {
     memset(sbl_buf, 0, sizeof(sbl_buf));
-    vaf_log("save", "the console refused to unseal the key (%d)", saved_errno);
+    vafi_log("save", "the console refused to unseal the key (%d)", saved_errno);
     return KEY_REJECTED;
   }
 
   memcpy(decrypted_key, sbl_buf + KEY_LEN, DEC_KEY_LEN);
   memset(sbl_buf, 0, sizeof(sbl_buf));
 
-  vaf_log("save", "the console unsealed the key -- the save belongs to this keyset");
+  vafi_log("save", "the console unsealed the key -- the save belongs to this keyset");
   return KEY_UNSEALED;
 }
 
@@ -415,24 +415,24 @@ static int copy_to(const char *from, const char *to)
    replaces the old file: a run that dies here leaves the save as it was. */
 static int stage(const char *source, const char *target, unsigned long long expected)
 {
-  char part[PATH_MAX_LEN];
+  char part[VAF_PATH_MAX];
   unsigned long long size = 0;
 
   if ((size_t)snprintf(part, sizeof(part), "%s.part", target) >= sizeof(part)) {
-    vaf_log("save", "the path %s.part is too long", target);
+    vafi_log("save", "the path %s.part is too long", target);
     return -1;
   }
 
   unlink(part);
 
   if (copy_to(source, part) != 0) {
-    vaf_log("save", "cannot write %s (%d)", part, errno);
+    vafi_log("save", "cannot write %s (%d)", part, errno);
     unlink(part);
     return -1;
   }
 
   if (file_size(part, &size) != 0 || size != expected) {
-    vaf_log("save", "%s came out at %llu bytes, not %llu", part, size, expected);
+    vafi_log("save", "%s came out at %llu bytes, not %llu", part, size, expected);
     unlink(part);
     return -1;
   }
@@ -444,37 +444,40 @@ static int stage(const char *source, const char *target, unsigned long long expe
    moved. The fallback rewrites the file in place. */
 static int commit(const char *target, unsigned long long expected)
 {
-  char part[PATH_MAX_LEN];
+  char part[VAF_PATH_MAX];
   unsigned long long size = 0;
 
   if ((size_t)snprintf(part, sizeof(part), "%s.part", target) >= sizeof(part)) {
     return -1;
   }
 
-  if (rename(part, target) != 0) {
-    vaf_log("save", "cannot replace %s (%d)", target, errno);
+  /* The old image and the new one are the same length, so the size of the
+     target proves nothing on its own: only a rename that reported success makes
+     it worth reading, and a refused one goes to the copy below. */
+  if (rename(part, target) == 0) {
+    if (file_size(target, &size) == 0 && size == expected) return 0;
+  } else {
+    vafi_log("save", "cannot replace %s (%d)", target, errno);
   }
 
-  if (file_size(target, &size) == 0 && size == expected) return 0;
-
   if (file_size(part, &size) != 0 || size != expected) {
-    vaf_log("save", "%s did not take the new file", target);
+    vafi_log("save", "%s did not take the new file", target);
     return -1;
   }
 
-  vaf_log("save", "copying the file over %s in place (%llu bytes)", target, expected);
+  vafi_log("save", "copying the file over %s in place (%llu bytes)", target, expected);
 
   if (copy_to(part, target) != 0) {
-    vaf_log("save", "cannot write %s (%d)", target, errno);
+    vafi_log("save", "cannot write %s (%d)", target, errno);
     return -1;
   }
 
   if (unlink(part) != 0 && errno != ENOENT) {
-    vaf_log("save", "could not remove %s (%d) -- delete it by hand", part, errno);
+    vafi_log("save", "could not remove %s (%d) -- delete it by hand", part, errno);
   }
 
   if (file_size(target, &size) != 0 || size != expected) {
-    vaf_log("save", "%s does not hold the new file", target);
+    vafi_log("save", "%s does not hold the new file", target);
     return -1;
   }
 
@@ -488,7 +491,7 @@ static int resolve_symbol(int handle, const char *name, void **target)
   long rc = vaf_syscall(VAF_SYS_dynlib_dlsym, handle, (long)name, (long)target, 0, 0, 0);
 
   if (rc != 0 || *target == NULL) {
-    vaf_log("save", "the save library has no %s (0x%08x)", name, (unsigned)rc);
+    vafi_log("save", "the save library has no %s (0x%08x)", name, (unsigned)rc);
     return -1;
   }
 
@@ -524,11 +527,11 @@ static int load_save_module(const char *path)
 
   rc = vaf_syscall(VAF_SYS_dynlib_load_prx, (long)path, 0, (long)&module, 0, 0, 0);
   if (rc >= 0 && module > 0) {
-    vaf_log("save", "%s loaded (module %d)", path, module);
+    vafi_log("save", "%s loaded (module %d)", path, module);
     return module;
   }
 
-  vaf_log("save", "%s: the loader said 0x%08x, module id %d", path,
+  vafi_log("save", "%s: the loader said 0x%08x, module id %d", path,
           (unsigned)(rc < 0 ? -rc : rc), module);
 
   if (kernel_load == NULL) {
@@ -536,7 +539,7 @@ static int load_save_module(const char *path)
                      (long)"sceKernelLoadStartModule", (long)&kernel_load, 0, 0, 0);
     if (rc != 0) {
       kernel_load = NULL;
-      vaf_log("save", "libkernel has no sceKernelLoadStartModule (0x%08x)", (unsigned)-rc);
+      vafi_log("save", "libkernel has no sceKernelLoadStartModule (0x%08x)", (unsigned)-rc);
       return -1;
     }
   }
@@ -545,18 +548,18 @@ static int load_save_module(const char *path)
   rc = kernel_load(path, 0, NULL, 0, NULL, &module);
 
   if (rc < 0) {
-    vaf_log("save", "%s: sceKernelLoadStartModule said 0x%08x", path, (unsigned)-rc);
+    vafi_log("save", "%s: sceKernelLoadStartModule said 0x%08x", path, (unsigned)-rc);
     return -1;
   }
 
   if (rc == 0 && module > 0) rc = module;
   if (rc <= 0) {
-    vaf_log("save", "%s: sceKernelLoadStartModule returned %d, module id %d",
+    vafi_log("save", "%s: sceKernelLoadStartModule returned %d, module id %d",
             path, (int)rc, module);
     return -1;
   }
 
-  vaf_log("save", "%s loaded through sceKernelLoadStartModule (module %d)", path, (int)rc);
+  vafi_log("save", "%s loaded through sceKernelLoadStartModule (module %d)", path, (int)rc);
   return (int)rc;
 }
 
@@ -571,22 +574,22 @@ static int load_save_library(void)
     const char *path = SAVE_LIBRARIES[i];
 
     if (path[0] == '/') {
-      vaf_log("save", "%s: %s", path, exists(path) ? "present" : "not found there");
+      vafi_log("save", "%s: %s", path, exists(path) ? "present" : "not found there");
     }
 
     handle = load_save_module(path);
     if (handle <= 0) continue;
 
     if (resolve_save_symbols(handle) == 0) {
-      vaf_log("save", "save library: %s (handle %d)", path, handle);
+      vafi_log("save", "save library: %s (handle %d)", path, handle);
       return 0;
     }
 
-    vaf_log("save", "%s does not carry the save calls; trying the next location", path);
+    vafi_log("save", "%s does not carry the save calls; trying the next location", path);
     handle = 0;
   }
 
-  vaf_log("save", "cannot load " SAVE_LIBRARY_NAME ": the save layer is out of reach");
+  vafi_log("save", "cannot load " SAVE_LIBRARY_NAME ": the save layer is out of reach");
   return -1;
 }
 
@@ -599,7 +602,7 @@ static int mount_working_copy(void)
 
   memset(&opt, 0, sizeof(opt));
   if (save_mount_init(&opt) < 0) {
-    vaf_log("save", "sceFsInitMountSaveDataOpt failed");
+    vafi_log("save", "sceFsInitMountSaveDataOpt failed");
     return -1;
   }
 
@@ -608,11 +611,11 @@ static int mount_working_copy(void)
 
   rc = save_mount(&opt, WORK_IMAGE, WORK_MOUNT, decrypted_key);
   if (rc < 0) {
-    vaf_log("save", "the console did not mount the save image (0x%08x)", (unsigned)rc);
+    vafi_log("save", "the console did not mount the save image (0x%08x)", (unsigned)rc);
     return -1;
   }
 
-  vaf_log("save", "mounted the working copy (handle %d)", rc);
+  vafi_log("save", "mounted the working copy (handle %d)", rc);
   return rc;
 }
 
@@ -623,7 +626,7 @@ static int unmount_working_copy(int handle)
 
   memset(&opt, 0, sizeof(opt));
   if (save_umount_init(&opt) < 0) {
-    vaf_log("save", "sceFsInitUmountSaveDataOpt failed");
+    vafi_log("save", "sceFsInitUmountSaveDataOpt failed");
     return -1;
   }
 
@@ -631,11 +634,11 @@ static int unmount_working_copy(int handle)
   if (rc < 0) rc = save_umount(&opt, WORK_MOUNT, 0, 0);
 
   if (rc < 0) {
-    vaf_log("save", "the console did not unmount the save (0x%08x)", (unsigned)rc);
+    vafi_log("save", "the console did not unmount the save (0x%08x)", (unsigned)rc);
     return -1;
   }
 
-  vaf_log("save", "unmounted the working copy");
+  vafi_log("save", "unmounted the working copy");
   return 0;
 }
 
@@ -656,41 +659,41 @@ static void unmount_stale(void)
    zeroed: the app checks the mode of its localStorage before using it. */
 static int write_inside_save(const unsigned char *data, size_t len)
 {
-  char path[PATH_MAX_LEN];
+  char path[VAF_PATH_MAX];
   int fd;
 
   if ((size_t)snprintf(path, sizeof(path), "%s/" CONTENT_NAME, WORK_MOUNT) >= sizeof(path)) {
-    vaf_log("save", "the path under %s is too long", WORK_MOUNT);
+    vafi_log("save", "the path under %s is too long", WORK_MOUNT);
     return -1;
   }
 
   fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0777);
   if (fd < 0) {
-    vaf_log("save", "cannot open %s (%d)", path, errno);
+    vafi_log("save", "cannot open %s (%d)", path, errno);
     return -1;
   }
 
   if (write_all(fd, data, len) != 0) {
-    vaf_log("save", "cannot write %s (%d)", path, errno);
+    vafi_log("save", "cannot write %s (%d)", path, errno);
     close(fd);
     return -1;
   }
 
   if (chmod(path, 0777) != 0) {
-    vaf_log("save", "warning: cannot set 0777 on %s (%d)", path, errno);
+    vafi_log("save", "warning: cannot set 0777 on %s (%d)", path, errno);
   }
   if (fsync(fd) != 0) {
-    vaf_log("save", "warning: the file could not be flushed (%d)", errno);
+    vafi_log("save", "warning: the file could not be flushed (%d)", errno);
   }
 
   close(fd);
-  vaf_log("save", "wrote %s (%lu bytes)", path, (unsigned long)len);
+  vafi_log("save", "wrote %s (%lu bytes)", path, (unsigned long)len);
   return 0;
 }
 
 static int read_inside_save(unsigned char *out, size_t len)
 {
-  char path[PATH_MAX_LEN];
+  char path[VAF_PATH_MAX];
   ssize_t got;
   int fd;
 
@@ -700,7 +703,7 @@ static int read_inside_save(unsigned char *out, size_t len)
 
   fd = open(path, O_RDONLY, 0);
   if (fd < 0) {
-    vaf_log("save", "cannot read %s back (%d)", path, errno);
+    vafi_log("save", "cannot read %s back (%d)", path, errno);
     return -1;
   }
 
@@ -708,7 +711,7 @@ static int read_inside_save(unsigned char *out, size_t len)
   close(fd);
 
   if (got != (ssize_t)len) {
-    vaf_log("save", "%s reads back %ld bytes, not %lu", path, (long)got,
+    vafi_log("save", "%s reads back %ld bytes, not %lu", path, (long)got,
             (unsigned long)len);
     return -1;
   }
@@ -726,12 +729,12 @@ static void clean_work(void)
 
 int vaf_save_install(const unsigned char *content, size_t content_len)
 {
-  char save_dir[PATH_MAX_LEN];
+  char save_dir[VAF_PATH_MAX];
   char image_name[256];
   char key_name[256];
-  char image_path[PATH_MAX_LEN];
-  char key_path[PATH_MAX_LEN];
-  char alt_key[PATH_MAX_LEN];
+  char image_path[VAF_PATH_MAX];
+  char key_path[VAF_PATH_MAX];
+  char alt_key[VAF_PATH_MAX];
   unsigned long long image_size = 0;
   unsigned long long size = 0;
   int choice;
@@ -743,23 +746,23 @@ int vaf_save_install(const unsigned char *content, size_t content_len)
   umask(0);
 
   if (content == NULL || content_len == 0) {
-    vaf_log("save", "nothing to write: " CONTENT_NAME " was not found");
+    vafi_log("save", "nothing to write: " CONTENT_NAME " was not found");
     return -1;
   }
 
   if (content_len % BLOCK_SIZE == 0 && content_len >= 3145728u) {
-    vaf_log("save", "%s is %lu bytes: that is a save image, not the file inside it",
+    vafi_log("save", "%s is %lu bytes: that is a save image, not the file inside it",
             CONTENT_NAME, (unsigned long)content_len);
     return -1;
   }
 
   if (content_len < 16 || content_len > MAX_CONTENT || content_len % 16 != 0) {
-    vaf_log("save", "the content is %lu bytes: not an encrypted " CONTENT_NAME,
+    vafi_log("save", "the content is %lu bytes: not an encrypted " CONTENT_NAME,
             (unsigned long)content_len);
     return -1;
   }
 
-  vaf_log("save", "content: %lu bytes", (unsigned long)content_len);
+  vafi_log("save", "content: %lu bytes", (unsigned long)content_len);
 
   if (!find_save_dir(save_dir, sizeof(save_dir))) {
     return -1;
@@ -767,27 +770,27 @@ int vaf_save_install(const unsigned char *content, size_t content_len)
 
   choice = find_image_name(save_dir, image_name, sizeof(image_name));
   if (choice < 0) {
-    vaf_log("save", "remove the extra image files, or name the right one "
+    vafi_log("save", "remove the extra image files, or name the right one "
             IMAGE_PREFIX "localstorage.aes");
     return -1;
   }
 
   if (choice == 0) {
-    vaf_log("save", "the save folder holds no " IMAGE_PREFIX
+    vafi_log("save", "the save folder holds no " IMAGE_PREFIX
             "* image -- open Vue once so it creates the save");
     return -1;
   }
 
   if ((size_t)snprintf(image_path, sizeof(image_path), "%s/%s", save_dir, image_name) >=
       sizeof(image_path)) {
-    vaf_log("save", "the path under %s is too long", save_dir);
+    vafi_log("save", "the path under %s is too long", save_dir);
     return -1;
   }
 
   key_name_for(image_name, key_name, sizeof(key_name));
   if ((size_t)snprintf(key_path, sizeof(key_path), "%s/%s", save_dir, key_name) >=
       sizeof(key_path)) {
-    vaf_log("save", "the path under %s is too long", save_dir);
+    vafi_log("save", "the path under %s is too long", save_dir);
     return -1;
   }
 
@@ -797,67 +800,67 @@ int vaf_save_install(const unsigned char *content, size_t content_len)
           sizeof(alt_key) &&
       exists(alt_key)) {
     (void)snprintf(key_path, sizeof(key_path), "%s", alt_key);
-    vaf_log("save", "the save keeps its key as " KEY_ALT_NAME);
+    vafi_log("save", "the save keeps its key as " KEY_ALT_NAME);
   }
 
-  vaf_log("save", "image: %s", image_path);
-  vaf_log("save", "key:   %s", key_path);
+  vafi_log("save", "image: %s", image_path);
+  vafi_log("save", "key:   %s", key_path);
 
   if (file_size(image_path, &image_size) != 0) {
-    vaf_log("save", "cannot size %s (%d)", image_path, errno);
+    vafi_log("save", "cannot size %s (%d)", image_path, errno);
     return -1;
   }
   if (image_size < BLOCK_SIZE) {
-    vaf_log("save", "%s is %llu bytes: not a save image", image_path, image_size);
+    vafi_log("save", "%s is %llu bytes: not a save image", image_path, image_size);
     return -1;
   }
-  vaf_log("save", "the save image holds %llu bytes (%llu blocks)", image_size,
+  vafi_log("save", "the save image holds %llu bytes (%llu blocks)", image_size,
           image_size / BLOCK_SIZE);
 
   if (load_key(key_path) != 0) return -1;
 
   unsealed = unseal_key();
   if (unsealed != KEY_UNSEALED) {
-    vaf_log("save", "not installing: the save cannot be opened on this console");
-    vaf_log("save", "the save on the console is unchanged");
+    vafi_log("save", "not installing: the save cannot be opened on this console");
+    vafi_log("save", "the save on the console is unchanged");
     return -1;
   }
 
   /* Work on a copy: the console's image is only replaced after the whole round
      trip succeeded. */
   if (mkdir(WORK_DIR, 0777) != 0 && errno != EEXIST) {
-    vaf_log("save", "cannot create %s (%d)", WORK_DIR, errno);
+    vafi_log("save", "cannot create %s (%d)", WORK_DIR, errno);
     return -1;
   }
   unlink(WORK_IMAGE);
   unlink(WORK_KEY);
 
-  vaf_log("save", "copying the image to %s", WORK_IMAGE);
+  vafi_log("save", "copying the image to %s", WORK_IMAGE);
   if (copy_to(image_path, WORK_IMAGE) != 0) {
-    vaf_log("save", "cannot copy the image to %s (%d)", WORK_IMAGE, errno);
+    vafi_log("save", "cannot copy the image to %s (%d)", WORK_IMAGE, errno);
     clean_work();
     return -1;
   }
   if (file_size(WORK_IMAGE, &size) != 0 || size != image_size) {
-    vaf_log("save", "the working copy is %llu bytes, not %llu", size, image_size);
+    vafi_log("save", "the working copy is %llu bytes, not %llu", size, image_size);
     clean_work();
     return -1;
   }
   if (copy_to(key_path, WORK_KEY) != 0) {
-    vaf_log("save", "cannot copy the key to %s (%d)", WORK_KEY, errno);
+    vafi_log("save", "cannot copy the key to %s (%d)", WORK_KEY, errno);
     clean_work();
     return -1;
   }
 
   if (load_save_library() != 0) {
-    vaf_log("save", "the save was not touched: reopen the console with GoldHEN, "
+    vafi_log("save", "the save was not touched: reopen the console with GoldHEN, "
             "then run the payload again");
     clean_work();
     return -1;
   }
 
   if (mkdir(WORK_MOUNT, 0777) != 0 && errno != EEXIST) {
-    vaf_log("save", "cannot create %s (%d)", WORK_MOUNT, errno);
+    vafi_log("save", "cannot create %s (%d)", WORK_MOUNT, errno);
     clean_work();
     return -1;
   }
@@ -866,48 +869,48 @@ int vaf_save_install(const unsigned char *content, size_t content_len)
 
   handle = mount_working_copy();
   if (handle < 0) {
-    vaf_log("save", "the save was not touched");
+    vafi_log("save", "the save was not touched");
     clean_work();
     return -1;
   }
 
   if (write_inside_save(content, content_len) != 0) {
-    vaf_log("save", "nothing was written into the save; unmounting the copy");
+    vafi_log("save", "nothing was written into the save; unmounting the copy");
     if (unmount_working_copy(handle) == 0) clean_work();
     return -1;
   }
 
   if (read_inside_save(check, content_len) != 0 ||
       memcmp(check, content, content_len) != 0) {
-    vaf_log("save", "the file inside the mounted save does not match what was written");
+    vafi_log("save", "the file inside the mounted save does not match what was written");
     if (unmount_working_copy(handle) == 0) clean_work();
     return -1;
   }
-  vaf_log("save", "read it back: %lu bytes, the same", (unsigned long)content_len);
+  vafi_log("save", "read it back: %lu bytes, the same", (unsigned long)content_len);
 
   if (unmount_working_copy(handle) != 0) {
-    vaf_log("save", "the working copy was not flushed, so the save on the console "
+    vafi_log("save", "the working copy was not flushed, so the save on the console "
             "is unchanged");
-    vaf_log("save", "the copy is left at %s; reboot the console before the next run",
+    vafi_log("save", "the copy is left at %s; reboot the console before the next run",
             WORK_IMAGE);
     return -1;
   }
 
   /* Only now does the console's own image change. */
   if (stage(WORK_IMAGE, image_path, image_size) != 0) {
-    vaf_log("save", "the save image was not installed; the one on the console is "
+    vafi_log("save", "the save image was not installed; the one on the console is "
             "unchanged");
     clean_work();
     return -1;
   }
 
   if (commit(image_path, image_size) != 0) {
-    vaf_log("save", "the image did not land in place; the old one may still be there");
+    vafi_log("save", "the image did not land in place; the old one may still be there");
     clean_work();
     return -1;
   }
 
-  vaf_log("save", "installed %s (%llu bytes)", image_path, image_size);
+  vafi_log("save", "installed %s (%llu bytes)", image_path, image_size);
   clean_work();
   return 0;
 }

@@ -2,8 +2,8 @@
  * entries. Portable C -- the file system is the caller's business, which is what
  * lets the same code run in the payload and in a test on the PC.
  */
-#ifndef VUE_UNZIP_H
-#define VUE_UNZIP_H
+#ifndef VAF_UNZIP_H
+#define VAF_UNZIP_H
 
 #include <stddef.h>
 

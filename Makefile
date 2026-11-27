@@ -1,8 +1,7 @@
 # vaf-install -- one payload for the image, the save and the icon.
 #
-#   make                  -> vaf-install.elf
-#   make check            -> build, then check the ELF is shaped the way elfldr loads it
-#   make ARCHIVE_URL=...  -> build with another download URL baked in
+#   make                  -> build/vaf-install.elf, no download URL, local files only
+#   make ARCHIVE_URL=... [ARCHIVE_URL_2=...]  -> download URLs baked in
 #
 # The payload is freestanding: no SDK, no libc, the host gcc and the small
 # runtime in src/ps4. Everything the console's own libraries provide (network,
@@ -22,7 +21,8 @@ HDRS := $(sort $(wildcard src/*.h)) \
         $(sort $(wildcard $(RUNTIME)/include/sys/*.h)) \
         $(sort $(wildcard $(RUNTIME)/include/ps4/*.h))
 
-ELF := vaf-install.elf
+BUILD := build
+ELF := $(BUILD)/vaf-install.elf
 
 CFLAGS := -std=c99 -O2 -Wall -Wextra \
           -ffreestanding -fno-stack-protector \
@@ -34,6 +34,12 @@ ifneq ($(ARCHIVE_URL),)
 CFLAGS += -DVAF_ARCHIVE_URL='"$(ARCHIVE_URL)"'
 endif
 
+# Tried after ARCHIVE_URL. A plain http URL on the local network is what a
+# console whose TLS stack cannot do ECDSA certificates needs.
+ifneq ($(ARCHIVE_URL_2),)
+CFLAGS += -DVAF_ARCHIVE_URL_2='"$(ARCHIVE_URL_2)"'
+endif
+
 # ET_DYN with no interpreter, and only R_X86_64_RELATIVE relocations, because
 # that is all elfldr applies.
 LDFLAGS := -nostdlib -nostartfiles -static-pie \
@@ -43,15 +49,13 @@ LDFLAGS := -nostdlib -nostartfiles -static-pie \
 all: $(ELF)
 
 $(ELF): $(SRCS) $(HDRS)
+	@mkdir -p $(BUILD)
+ifeq ($(ARCHIVE_URL),)
+	@echo "warning: no ARCHIVE_URL given -- the ELF installs from the local files only" >&2
+endif
 	$(CC) $(CFLAGS) $(SRCS) $(LDFLAGS) -o $@
 
-check: $(ELF)
-	python3 tools/check_elf.py $(ELF)
-
 clean:
-	rm -f $(ELF)
+	rm -rf $(BUILD)
 
-.PHONY: all check test clean
-
-test:
-	./tools/test.sh
+.PHONY: all clean

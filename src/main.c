@@ -1,230 +1,350 @@
-/* vaf-install: the image, the save and the icon in one run.
- *
- * Vue needs three things before it boots its own menu instead of the error
- * screen:
+/* vaf-install: the image, the save, the icon and the payload in one run.
  *
  *   download0.dat      the image the app mounts (in the archive as a zip)
  *   localstorage.aes   the file inside the save, which fakes the payload auth
  *   icon0.png          the tile the console shows for the app
+ *   pic1.png           the picture the console shows behind that tile
+ *   fake-signin.bin    a payload for /data/payloads
  *
- * They come from one install archive, laid out flat:
+ * They come from one place, looked for in this order:
  *
- *   download0.dat.zip  the image, zipped
- *   localstorage.aes   208 bytes, encrypted
- *   icon0.png          the custom icon
+ *   1. The release archive itself, vaf-install.zip, in one of the local folders
+ *      (see LOCAL_DIRS). It is read whole and the files come out of it; the
+ *      single files next to it are not looked at.
+ *   2. A local folder that holds at least one of the single files, put there by
+ *      hand. The payload installs what it finds and downloads nothing. An empty
+ *      folder is not a source: the primary folder is always there, because the
+ *      report and the save's work folder live in it.
+ *   3. The archive URLs baked in at build time, downloaded into memory. The
+ *      archive is never written to disk.
  *
- * The archive is looked for in two places, in this order:
+ * The image and the save are steps of their own one streams out of a zip,
+ * the other mounts a save image. Everything else is a row in FILES: a name, the
+ * folder it goes to, and the pre-rendered copy to delete once it is there. A new
+ * file in the archive is one row there, and the loading, the report and the run
+ * all follow from the table.
  *
- *   1. A folder on /data with the three files in it, put there by hand. The
- *      payload then installs what it finds and downloads nothing.
- *   2. The URL below, downloaded into memory. The archive is never written to
- *      disk: it is read out of the buffer and only the files inside it land.
- *
- * A missing file is skipped, not an error: an archive may carry only the image,
- * a console may already have the save. A step that fails stops the run before
- * the next one, so a console never ends up with a save pointing at an image
- * that is not there.
- *
- * Run it with Vue closed (GoldHEN's payload launcher, or elfldr on 9021), then
- * reboot and open Vue.
+ * If a file in local folder from initial vaf-install structure is missing -
+ * it's skipped.
  */
-#include <errno.h>
-#include <fcntl.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
-#include "archive.h"
+#include "archive_entries.h"
+#include "defaults.h"
+#include "files.h"
 #include "http.h"
-#include "icon.h"
 #include "image.h"
 #include "log.h"
+#include "notify.h"
 #include "save.h"
 
-#ifndef VAF_ARCHIVE_URL
-#define VAF_ARCHIVE_URL "https://files.catbox.moe/vaf-install.zip"
-#endif
+/* The files whose whole step is "put this where it belongs". A row is a name in
+   the archive, the folder it lands in, the largest size still worth reading, and
+   the pre-rendered copy to remove afterwards, or NULL when there is none. */
+static const vaf_file FILES[] = {
+  { ICON_FILE, APPMETA_DIR, TILE_MAX, ICON_DDS },
+  { PIC1_FILE, APPMETA_DIR, TILE_MAX, PIC1_DDS },
+  { FAKE_SIGNIN_PAYLOAD_FILE, PAYLOAD_DIR, PAYLOAD_MAX, NULL },
+};
 
-#define LOG_PATH "/data/payloads/vaf-install.log"
+#define FILE_COUNT (sizeof(FILES) / sizeof(FILES[0]))
+
+/* The image and the save come first in every list this file builds. */
+#define STEP_COUNT (2 + FILE_COUNT)
+
+/* The two URLs baked in at build time, tried in order. Both are NULL when the
+   build was given none. */
+static const char *const ARCHIVE_URLS[] = { VAF_ARCHIVE_URL, VAF_ARCHIVE_URL_2, NULL };
 
 /* Where the files are when they are put on the console by hand. */
 static const char *const LOCAL_DIRS[] = {
-  "/data/payloads/vaf-install",
-  "/data/vaf-install",
+  LOCAL_DIR_PRIMARY,
+  LOCAL_DIR_USB,
   NULL
 };
 
-#define IMAGE_FILE "download0.dat.zip"
-#define SAVE_FILE "localstorage.aes"
-#define ICON_FILE "icon0.png"
-
-#define IMAGE_MAX (64u * 1024u * 1024u)
-#define SAVE_MAX (64u * 1024u)
-#define ICON_MAX (16u * 1024u * 1024u)
-
-#define PATH_MAX_LEN 1024
-
-/* The whole file into a malloc'ed buffer. Anything larger than `max` is not one
-   of the install files. */
-static int read_whole(const char *path, size_t max, unsigned char **data, size_t *size)
+/* 1 when <dir>/<name> is a file that can be opened, 0 otherwise. */
+static int dir_has(const char *dir, const char *name)
 {
-  unsigned char *buf;
-  off_t end;
-  size_t got = 0;
-  int fd;
+  char path[VAF_PATH_MAX];
 
-  *data = NULL;
-  *size = 0;
-
-  fd = open(path, O_RDONLY, 0);
-  if (fd < 0) return -1;
-
-  end = lseek(fd, 0, SEEK_END);
-  if (end <= 0 || (unsigned long long)end > max) {
-    close(fd);
-    return -1;
-  }
-  if (lseek(fd, 0, SEEK_SET) != 0) {
-    close(fd);
-    return -1;
+  if ((size_t)snprintf(path, sizeof(path), "%s/%s", dir, name) >= sizeof(path)) {
+    return 0;
   }
 
-  buf = (unsigned char *)malloc((size_t)end);
-  if (buf == NULL) {
-    close(fd);
-    return -1;
+  return vafi_files_exists(path);
+}
+
+/* 1 when the folder holds at least one of the files an install is made of. */
+static int dir_has_any(const char *dir)
+{
+  size_t i;
+
+  if (dir_has(dir, IMAGE_FILE) || dir_has(dir, SAVE_FILE)) return 1;
+
+  for (i = 0; i < FILE_COUNT; i++) {
+    if (dir_has(dir, FILES[i].name)) return 1;
   }
 
-  while (got < (size_t)end) {
-    ssize_t n = read(fd, buf + got, (size_t)end - got);
-    if (n <= 0) break;
-    got += (size_t)n;
-  }
-
-  close(fd);
-
-  if (got != (size_t)end) {
-    free(buf);
-    return -1;
-  }
-
-  *data = buf;
-  *size = got;
   return 0;
 }
 
-/* The folder the user put the files in, if there is one. An empty folder is
-   still a local install: it says the user meant to install from hand and the
-   missing files are simply skipped. */
-static const char *find_local_dir(void)
+/* The folder that holds the release archive on the console. It wins over the
+   single files wherever the two of them are put. */
+static const char *find_local_archive(void)
 {
   int i;
 
   for (i = 0; LOCAL_DIRS[i] != NULL; i++) {
-    int fd = open(LOCAL_DIRS[i], O_RDONLY | O_DIRECTORY, 0);
-
-    if (fd < 0) continue;
-    close(fd);
-    return LOCAL_DIRS[i];
+    if (dir_has(LOCAL_DIRS[i], ARCHIVE_FILE)) return LOCAL_DIRS[i];
   }
 
   return NULL;
 }
 
+/* The folder that holds at least one of the single files, if there is one. The
+   folders are checked by their files and not by their existence, because the
+   primary one is made on every run for the report and the work folder. */
+static const char *find_local_dir(void)
+{
+  int i;
+
+  for (i = 0; LOCAL_DIRS[i] != NULL; i++) {
+    if (dir_has_any(LOCAL_DIRS[i])) return LOCAL_DIRS[i];
+  }
+
+  return NULL;
+}
+
+/* The names that were found, in the order the steps run. */
+static void list_found(const vaf_archive_entry *steps, char *out, size_t size)
+{
+  size_t i;
+
+  out[0] = '\0';
+
+  for (i = 0; i < STEP_COUNT; i++) {
+    size_t used = strlen(out);
+    int written;
+
+    if (steps[i].data == NULL || used >= size) continue;
+
+    written = snprintf(out + used, size - used, "%s%s", used > 0 ? ", " : "",
+                       steps[i].name);
+    if (written < 0 || (size_t)written >= size - used) break;
+  }
+}
+
 static int read_local(const char *dir, const char *name, size_t max,
                       unsigned char **data, size_t *size)
 {
-  char path[PATH_MAX_LEN];
+  char path[VAF_PATH_MAX];
 
   if ((size_t)snprintf(path, sizeof(path), "%s/%s", dir, name) >= sizeof(path)) {
-    vaf_log("main", "the path %s/%s is too long", dir, name);
+    vafi_log("main", "the path %s/%s is too long", dir, name);
     return -1;
   }
 
-  if (read_whole(path, max, data, size) != 0) {
-    vaf_log("main", "no %s -- skipped", path);
+  if (vafi_files_read(path, max, data, size) != 0) {
+    vafi_log("main", "no %s -- skipped", path);
     return -1;
   }
 
-  vaf_log("main", "%s: %u bytes", path, (unsigned)*size);
+  vafi_log("main", "%s: %u bytes", path, (unsigned)*size);
+  return 0;
+}
+
+/* The release archive in a local folder: read whole, then picked apart in
+   memory. Returns 0 when every entry that is in it is in `steps`. */
+static int read_local_archive(const char *dir, vaf_archive_entry *steps,
+                              char *err, size_t err_size)
+{
+  char path[VAF_PATH_MAX];
+  unsigned char *zip = NULL;
+  size_t zip_len = 0;
+
+  if ((size_t)snprintf(path, sizeof(path), "%s/" ARCHIVE_FILE, dir) >= sizeof(path)) {
+    vafi_log("main", "the path %s/" ARCHIVE_FILE " is too long", dir);
+    return -1;
+  }
+
+  vafi_log("main", "local archive: %s (nothing is downloaded)", path);
+
+  if (vafi_files_read(path, ARCHIVE_MAX, &zip, &zip_len) != 0) {
+    vafi_log("main", "the archive could not be read -- is it larger than %u bytes?",
+            (unsigned)ARCHIVE_MAX);
+    return -1;
+  }
+
+  vafi_log("main", "%s: %u bytes", path, (unsigned)zip_len);
+
+  err[0] = '\0';
+  if (vaf_archive_entries_pick(zip, zip_len, steps, STEP_COUNT, err, err_size) != 0) {
+    vafi_log("main", "the archive could not be read: %s",
+            err[0] ? err : "unknown error");
+    free(zip);
+    return -1;
+  }
+
+  free(zip);
+  return 0;
+}
+
+/* The archive into the buffers, one per step. Fills `err` and returns -1 when
+   the archive could not be read at all. */
+static int download_into(vaf_archive_entry *steps, char *err, size_t err_size)
+{
+  unsigned char *downloaded = NULL;
+  size_t downloaded_len = 0;
+  int i;
+
+  vafi_log("main", "no local folder; downloading the archive");
+
+  for (i = 0; ARCHIVE_URLS[i] != NULL; i++) {
+    vafi_log("main", "url: %s", ARCHIVE_URLS[i]);
+
+    err[0] = '\0';
+    if (vafi_http_get(ARCHIVE_URLS[i], &downloaded, &downloaded_len, err, err_size) == 0) {
+      break;
+    }
+
+    vafi_log("main", "download failed: %s", err[0] ? err : "unknown error");
+  }
+
+  if (downloaded == NULL) {
+    vafi_log("main", "no archive came through; put the files in %s instead",
+            LOCAL_DIR_PRIMARY);
+    vafi_notify("download failed: put the files in %s, or " ARCHIVE_FILE " there",
+               LOCAL_DIR_PRIMARY);
+    for (i = 0; i < (int)STEP_COUNT; i++) vafi_log("main", "  %s", steps[i].name);
+    return -1;
+  }
+
+  vafi_log("main", "downloaded %u bytes", (unsigned)downloaded_len);
+  vafi_notify("the archive came through (%u bytes), installing from it",
+             (unsigned)downloaded_len);
+
+  err[0] = '\0';
+  if (vaf_archive_entries_pick(downloaded, downloaded_len, steps, STEP_COUNT,
+                               err, err_size) != 0) {
+    vafi_log("main", "the archive could not be read: %s",
+            err[0] ? err : "unknown error");
+    vafi_notify("the downloaded archive could not be read, see " LOG_PATH);
+    free(downloaded);
+    return -1;
+  }
+
+  free(downloaded);
   return 0;
 }
 
 int main(void)
 {
-  vaf_entry entries[3];
-  const char *dir;
+  vaf_archive_entry steps[STEP_COUNT];
   unsigned char *image = NULL;
   unsigned char *save = NULL;
-  unsigned char *icon = NULL;
-  unsigned char *downloaded = NULL;
   size_t image_len = 0;
   size_t save_len = 0;
-  size_t icon_len = 0;
-  size_t downloaded_len = 0;
   char err[256];
+  char listing[512];
+  const char *archive_dir;
+  const char *dir;
+  int from_archive = 0;
   int result = 0;
   int installed_any = 0;
   int stop = 0;
+  int local_dir_state = 0;
+  size_t i;
 
-  vaf_log_open(LOG_PATH, 0);
-  vaf_log("main", "vaf-install: the image, the save and the icon");
-
-  dir = find_local_dir();
-
-  if (dir != NULL) {
-    vaf_log("main", "local folder: %s (nothing is downloaded)", dir);
-    (void)read_local(dir, IMAGE_FILE, IMAGE_MAX, &image, &image_len);
-    (void)read_local(dir, SAVE_FILE, SAVE_MAX, &save, &save_len);
-    (void)read_local(dir, ICON_FILE, ICON_MAX, &icon, &icon_len);
-  } else {
-    vaf_log("main", "no local folder on /data; downloading the archive");
-    vaf_log("main", "url: %s", VAF_ARCHIVE_URL);
-
-    err[0] = '\0';
-    if (vaf_http_get(VAF_ARCHIVE_URL, &downloaded, &downloaded_len, err, sizeof(err)) != 0) {
-      vaf_log("main", "download failed: %s", err[0] ? err : "unknown error");
-      vaf_log("main", "put %s, %s and %s in %s instead",
-              IMAGE_FILE, SAVE_FILE, ICON_FILE, LOCAL_DIRS[0]);
-      vaf_log_close();
-      return 1;
-    }
-
-    vaf_log("main", "downloaded %u bytes", (unsigned)downloaded_len);
-
-    entries[0].name = IMAGE_FILE;
-    entries[1].name = SAVE_FILE;
-    entries[2].name = ICON_FILE;
-
-    err[0] = '\0';
-    if (vaf_archive_pick(downloaded, downloaded_len, entries, 3, err, sizeof(err)) != 0) {
-      vaf_log("main", "the archive could not be read: %s",
-              err[0] ? err : "unknown error");
-      free(downloaded);
-      vaf_log_close();
-      return 1;
-    }
-
-    image = entries[0].data;
-    image_len = entries[0].size;
-    save = entries[1].data;
-    save_len = entries[1].size;
-    icon = entries[2].data;
-    icon_len = entries[2].size;
-
-    vaf_log("main", "%s: %s", IMAGE_FILE, image ? "found" : "not in the archive");
-    vaf_log("main", "%s: %s", SAVE_FILE, save ? "found" : "not in the archive");
-    vaf_log("main", "%s: %s", ICON_FILE, icon ? "found" : "not in the archive");
-
-    free(downloaded);
-    downloaded = NULL;
+  for (i = 0; i < STEP_COUNT; i++) {
+    steps[i].data = NULL;
+    steps[i].size = 0;
   }
 
-  if (image == NULL && save == NULL && icon == NULL) {
-    vaf_log("main", "nothing to install: no image, no save and no icon");
-    vaf_log_close();
+  steps[0].name = IMAGE_FILE;
+  steps[1].name = SAVE_FILE;
+  for (i = 0; i < FILE_COUNT; i++) steps[2 + i].name = FILES[i].name;
+
+  /* The report and the save's work folder live in the primary folder, so it is
+     made before the log is opened; the files, not this folder, are the source. */
+  if (!vafi_files_dir(LOCAL_DIR_PRIMARY)) {
+    local_dir_state = vafi_files_make_dir(LOCAL_DIR_PRIMARY) == 0 ? 1 : -1;
+  }
+
+  vafi_log_open(LOG_PATH, 0);
+  vafi_log("main", "vaf-install: the image, the save and files");
+  if (local_dir_state > 0) vafi_log("main", "made %s", LOCAL_DIR_PRIMARY);
+  else if (local_dir_state < 0) {
+    vafi_log("main", "%s is missing and could not be made", LOCAL_DIR_PRIMARY);
+  }
+  vafi_log("main", "archive URL: %s", ARCHIVE_URLS[0] ? ARCHIVE_URLS[0] : "none built in");
+
+  archive_dir = find_local_archive();
+
+  if (archive_dir != NULL) {
+    from_archive = 1;
+
+    if (read_local_archive(archive_dir, steps, err, sizeof(err)) != 0) {
+      vafi_log("main", "stopped: fix or remove %s/" ARCHIVE_FILE
+              ", then run the payload again", archive_dir);
+      vafi_notify("%s could not be read, see " LOG_PATH, ARCHIVE_FILE);
+      vafi_log_close();
+      return 1;
+    }
+
+    list_found(steps, listing, sizeof(listing));
+    vafi_log("main", "the archive is the install: the single files are not read");
+    vafi_log("main", "the archive holds: %s", listing[0] ? listing : "none of the files");
+    vafi_notify("using %s/" ARCHIVE_FILE ": %s", archive_dir,
+               listing[0] ? listing : "none of the files");
+  } else if ((dir = find_local_dir()) != NULL) {
+    vafi_log("main", "local folder: %s (nothing is downloaded)", dir);
+    (void)read_local(dir, steps[0].name, IMAGE_MAX, &steps[0].data, &steps[0].size);
+    (void)read_local(dir, steps[1].name, SAVE_MAX, &steps[1].data, &steps[1].size);
+    for (i = 0; i < FILE_COUNT; i++) {
+      (void)read_local(dir, FILES[i].name, FILES[i].max,
+                       &steps[2 + i].data, &steps[2 + i].size);
+    }
+
+    list_found(steps, listing, sizeof(listing));
+    vafi_log("main", "local files: %s", listing[0] ? listing : "none");
+    vafi_notify("local files in %s: %s", dir, listing[0] ? listing : "none");
+  } else if (ARCHIVE_URLS[0] == NULL) {
+    vafi_log("main", "no url specified, using the local files in %s", LOCAL_DIR_PRIMARY);
+    vafi_log("main", "put %s or these files in %s:", ARCHIVE_FILE, LOCAL_DIR_PRIMARY);
+    for (i = 0; i < STEP_COUNT; i++) vafi_log("main", "  %s", steps[i].name);
+    vafi_notify("no url specified, please put files or one " ARCHIVE_FILE " in %s", LOCAL_DIR_PRIMARY);
+    vafi_log_close();
+    return 1;
+  } else if (download_into(steps, err, sizeof(err)) != 0) {
+    vafi_log_close();
+    return 1;
+  } else {
+    from_archive = 1;
+  }
+
+  image = steps[0].data;
+  image_len = steps[0].size;
+  save = steps[1].data;
+  save_len = steps[1].size;
+
+  if (from_archive) {
+    for (i = 0; i < STEP_COUNT; i++) {
+      vafi_log("main", "%s: %s", steps[i].name,
+              steps[i].data ? "found" : "not in the archive");
+    }
+  }
+
+  for (i = 0; i < STEP_COUNT; i++) {
+    if (steps[i].data != NULL) break;
+  }
+  if (i == STEP_COUNT) {
+    vafi_log("main", "nothing to install: the source carries none of the files");
+    vafi_notify("nothing to install, the source carried none of the files");
+    vafi_log_close();
     return 1;
   }
 
@@ -232,48 +352,60 @@ int main(void)
     if (vaf_image_install(image, image_len) != 0) {
       result = -1;
       stop = 1;
+      vafi_notify("the image could not be written, see " LOG_PATH);
     } else {
       installed_any = 1;
     }
     free(image);
     image = NULL;
   } else {
-    vaf_log("main", "no " IMAGE_FILE ": skipping the image");
+    vafi_log("main", "no " IMAGE_FILE ": skipping the image");
   }
 
   if (!stop && save != NULL) {
     if (vaf_save_install(save, save_len) != 0) {
       result = -1;
       stop = 1;
+      vafi_notify("the save step failed, see " LOG_PATH);
     } else {
       installed_any = 1;
     }
     free(save);
     save = NULL;
   } else if (!stop) {
-    vaf_log("main", "no " SAVE_FILE ": skipping the save");
+    vafi_log("main", "no " SAVE_FILE ": skipping the save");
   }
 
-  if (!stop && icon != NULL) {
-    if (vaf_icon_install(icon, icon_len) != 0) {
+  for (i = 0; !stop && i < FILE_COUNT; i++) {
+    unsigned char *data = steps[2 + i].data;
+    size_t size = steps[2 + i].size;
+
+    if (data == NULL) {
+      vafi_log("main", "no %s: skipping", FILES[i].name);
+      continue;
+    }
+
+    if (vaf_files_install(&FILES[i], data, size) != 0) {
       result = -1;
+      vafi_notify("%s could not be installed, see " LOG_PATH, FILES[i].name);
     } else {
       installed_any = 1;
     }
-    free(icon);
-    icon = NULL;
-  } else if (!stop) {
-    vaf_log("main", "no " ICON_FILE ": skipping the icon");
+
+    free(data);
+    steps[2 + i].data = NULL;
   }
 
   if (stop) {
-    vaf_log("main", "the run stopped before the remaining steps");
+    vafi_log("main", "the run stopped before the remaining steps");
+    vafi_notify("stopped, see " LOG_PATH);
   }
 
   if (result == 0 && installed_any) {
-    vaf_log("main", "done: reboot the console, then open Vue");
+    vafi_log("main", "done: reboot the console, then open Vue");
+    vafi_notify("VAF installed, happy jelbreking!");
   }
 
-  vaf_log_close();
+  vafi_log_close();
   return result == 0 && installed_any ? 0 : 1;
 }

@@ -1,6 +1,6 @@
 /* Raw DEFLATE (RFC 1951), no zlib header, no allocation of its own. */
-#ifndef VUE_UNZIP_INFLATE_H
-#define VUE_UNZIP_INFLATE_H
+#ifndef VAF_INFLATE_H
+#define VAF_INFLATE_H
 
 #include <stddef.h>
 

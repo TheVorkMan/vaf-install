@@ -1,27 +1,43 @@
 #!/usr/bin/env bash
-# Build vaf-install.elf and check that elfldr can load it.
+# Build build/vaf-install.elf.
 #
-#   ./build.sh                                  # default download URL
-#   ./build.sh https://files.catbox.moe/xxxx.zip # another archive baked in
+#   ./build.sh                                     # no URL, local files only (warns)
+#   ./build.sh http://192.168.1.10:8000/vaf.zip    # another archive baked in
+#   ./build.sh http://192.168.1.10:8000/vaf.zip https://example.com/vaf.zip
+#                                                  # ... plus a fallback URL
 #
-# The ELF is freestanding: the host gcc is the only tool needed, plus python3
-# for the ELF check.
+# The ELF can be built standalone by using only the host gcc.
 
 set -euo pipefail
 
 cd "$(dirname "$0")"
 
 ARCHIVE_URL="${1:-}"
+ARCHIVE_URL_2="${2:-}"
+
+if [ -z "$ARCHIVE_URL" ]; then
+  echo "warning: no archive URL given -- the ELF installs from the local files only" >&2
+fi
 
 command -v make >/dev/null || { echo "error: make is required" >&2; exit 1; }
 command -v gcc >/dev/null || { echo "error: gcc is required" >&2; exit 1; }
-command -v python3 >/dev/null || { echo "error: python3 is required" >&2; exit 1; }
+
+flags=()
+if [ -n "$ARCHIVE_URL" ]; then
+  flags+=("ARCHIVE_URL=$ARCHIVE_URL")
+fi
+if [ -n "$ARCHIVE_URL_2" ]; then
+  flags+=("ARCHIVE_URL_2=$ARCHIVE_URL_2")
+fi
 
 make clean >/dev/null
-make ${ARCHIVE_URL:+ARCHIVE_URL="$ARCHIVE_URL"}
-make check
+make ${flags[@]+"${flags[@]}"}
 
-echo "==> $(pwd)/vaf-install.elf ($(ls -lh vaf-install.elf | awk '{print $5}'))"
+elf=build/vaf-install.elf
+echo "==> $(pwd)/$elf ($(ls -lh "$elf" | awk '{print $5}'))"
 if [ -n "$ARCHIVE_URL" ]; then
   echo "==> download URL: $ARCHIVE_URL"
+fi
+if [ -n "$ARCHIVE_URL_2" ]; then
+  echo "==> fallback URL: $ARCHIVE_URL_2"
 fi

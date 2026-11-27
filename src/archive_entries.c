@@ -1,10 +1,8 @@
-/* The archive is read with the same zip reader the image step uses; all this
- * adds is the choice of entries and keeping them in memory.
- */
+/* The named entries of the release archive, picked out once and kept in memory. */
 #include <stdlib.h>
 #include <string.h>
 
-#include "archive.h"
+#include "archive_entries.h"
 #include "unzip.h"
 
 static const char *base_name(const char *name)
@@ -20,7 +18,7 @@ static const char *base_name(const char *name)
 }
 
 struct picker {
-  vaf_entry *entries;
+  vaf_archive_entry *entries;
   size_t count;
 };
 
@@ -31,7 +29,7 @@ static int take_entry(void *user, const char *name, const unsigned char *data, s
   size_t i;
 
   for (i = 0; i < picker->count; i++) {
-    vaf_entry *entry = &picker->entries[i];
+    vaf_archive_entry *entry = &picker->entries[i];
 
     if (entry->data != NULL) continue;
     if (strcmp(name, entry->name) != 0 && strcmp(base, entry->name) != 0) continue;
@@ -47,15 +45,9 @@ static int take_entry(void *user, const char *name, const unsigned char *data, s
   return 0;
 }
 
-static void report(void *user, const char *line)
-{
-  (void)user;
-  (void)line;
-}
-
-int vaf_archive_pick(const unsigned char *zip, size_t zip_size,
-                     vaf_entry *entries, size_t count,
-                     char *err, size_t err_size)
+int vaf_archive_entries_pick(const unsigned char *zip, size_t zip_size,
+                             vaf_archive_entry *entries, size_t count,
+                             char *err, size_t err_size)
 {
   struct picker picker;
   vz_ctx ctx;
@@ -70,7 +62,7 @@ int vaf_archive_pick(const unsigned char *zip, size_t zip_size,
   picker.count = count;
 
   ctx.write = take_entry;
-  ctx.log = report;
+  ctx.log = NULL;
   ctx.user = &picker;
   ctx.files = 0;
   ctx.bytes = 0;
