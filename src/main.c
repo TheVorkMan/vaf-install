@@ -9,7 +9,7 @@
  * They come from one place, looked for in this order:
  *
  *   1. The release archive itself, vaf-install.zip, in one of the local folders
- *      (see LOCAL_DIRS). It is read whole and the files come out of it; the
+ *      (see local_dir). It is read whole and the files come out of it; the
  *      single files next to it are not looked at.
  *   2. A local folder that holds at least one of the single files, put there by
  *      hand. The payload installs what it finds and downloads nothing. An empty
@@ -43,11 +43,12 @@
 
 /* The files whose whole step is "put this where it belongs". A row is a name in
    the archive, the folder it lands in, the largest size still worth reading, and
-   the pre-rendered copy to remove afterwards, or NULL when there is none. */
+   the pre-rendered copy to remove afterwards, or an empty name when there is
+   none. */
 static const vaf_file FILES[] = {
   { ICON_FILE, APPMETA_DIR, TILE_MAX, ICON_DDS },
   { PIC1_FILE, APPMETA_DIR, TILE_MAX, PIC1_DDS },
-  { FAKE_SIGNIN_PAYLOAD_FILE, PAYLOAD_DIR, PAYLOAD_MAX, NULL },
+  { FAKE_SIGNIN_PAYLOAD_FILE, PAYLOAD_DIR, PAYLOAD_MAX, "" },
 };
 
 #define FILE_COUNT (sizeof(FILES) / sizeof(FILES[0]))
@@ -56,15 +57,25 @@ static const vaf_file FILES[] = {
 #define STEP_COUNT (2 + FILE_COUNT)
 
 /* The two URLs baked in at build time, tried in order. Both are NULL when the
-   build was given none. */
-static const char *const ARCHIVE_URLS[] = { VAF_ARCHIVE_URL, VAF_ARCHIVE_URL_2, NULL };
+   build was given none. Returned rather than kept in a table of pointers, which
+   is a relocation and a bin loader applies none. */
+static const char *archive_url(int index)
+{
+  if (index == 0) return VAF_ARCHIVE_URL;
+  if (index == 1) return VAF_ARCHIVE_URL_2;
+  return NULL;
+}
 
-/* Where the files are when they are put on the console by hand. */
-static const char *const LOCAL_DIRS[] = {
-  LOCAL_DIR_PRIMARY,
-  LOCAL_DIR_USB,
-  NULL
-};
+/* Where the files are when they are put on the console by hand: the second USB
+   port first, then the first one, and only then the console's own folder, so a
+   stick wins over what an older run left in /data. */
+static const char *local_dir(int index)
+{
+  if (index == 0) return LOCAL_DIR_USB_1;
+  if (index == 1) return LOCAL_DIR_USB;
+  if (index == 2) return LOCAL_DIR_PRIMARY;
+  return NULL;
+}
 
 /* 1 when <dir>/<name> is a file that can be opened, 0 otherwise. */
 static int dir_has(const char *dir, const char *name)
@@ -96,10 +107,11 @@ static int dir_has_any(const char *dir)
    single files wherever the two of them are put. */
 static const char *find_local_archive(void)
 {
+  const char *dir;
   int i;
 
-  for (i = 0; LOCAL_DIRS[i] != NULL; i++) {
-    if (dir_has(LOCAL_DIRS[i], ARCHIVE_FILE)) return LOCAL_DIRS[i];
+  for (i = 0; (dir = local_dir(i)) != NULL; i++) {
+    if (dir_has(dir, ARCHIVE_FILE)) return dir;
   }
 
   return NULL;
@@ -110,10 +122,11 @@ static const char *find_local_archive(void)
    primary one is made on every run for the report and the work folder. */
 static const char *find_local_dir(void)
 {
+  const char *dir;
   int i;
 
-  for (i = 0; LOCAL_DIRS[i] != NULL; i++) {
-    if (dir_has_any(LOCAL_DIRS[i])) return LOCAL_DIRS[i];
+  for (i = 0; (dir = local_dir(i)) != NULL; i++) {
+    if (dir_has_any(dir)) return dir;
   }
 
   return NULL;
@@ -199,15 +212,16 @@ static int download_into(vaf_archive_entry *steps, char *err, size_t err_size)
 {
   unsigned char *downloaded = NULL;
   size_t downloaded_len = 0;
+  const char *url;
   int i;
 
   vafi_log("main", "no local folder; downloading the archive");
 
-  for (i = 0; ARCHIVE_URLS[i] != NULL; i++) {
-    vafi_log("main", "url: %s", ARCHIVE_URLS[i]);
+  for (i = 0; (url = archive_url(i)) != NULL; i++) {
+    vafi_log("main", "url: %s", url);
 
     err[0] = '\0';
-    if (vafi_http_get(ARCHIVE_URLS[i], &downloaded, &downloaded_len, err, err_size) == 0) {
+    if (vafi_http_get(url, &downloaded, &downloaded_len, err, err_size) == 0) {
       break;
     }
 
@@ -280,7 +294,7 @@ int main(void)
   else if (local_dir_state < 0) {
     vafi_log("main", "%s is missing and could not be made", LOCAL_DIR_PRIMARY);
   }
-  vafi_log("main", "archive URL: %s", ARCHIVE_URLS[0] ? ARCHIVE_URLS[0] : "none built in");
+  vafi_log("main", "archive URL: %s", archive_url(0) ? archive_url(0) : "none built in");
 
   archive_dir = find_local_archive();
 
@@ -312,7 +326,7 @@ int main(void)
     list_found(steps, listing, sizeof(listing));
     vafi_log("main", "local files: %s", listing[0] ? listing : "none");
     vafi_notify("local files in %s: %s", dir, listing[0] ? listing : "none");
-  } else if (ARCHIVE_URLS[0] == NULL) {
+  } else if (archive_url(0) == NULL) {
     vafi_log("main", "no url specified, using the local files in %s", LOCAL_DIR_PRIMARY);
     vafi_log("main", "put %s or these files in %s:", ARCHIVE_FILE, LOCAL_DIR_PRIMARY);
     for (i = 0; i < STEP_COUNT; i++) vafi_log("main", "  %s", steps[i].name);

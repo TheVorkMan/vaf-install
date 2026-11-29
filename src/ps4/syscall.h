@@ -12,6 +12,7 @@
 #define VUE_UNZIP_PS4_SYSCALL_H
 
 #define VAF_SYS_exit 1
+#define VAF_SYS_thr_exit 431
 #define VAF_SYS_read 3
 #define VAF_SYS_write 4
 #define VAF_SYS_open 5

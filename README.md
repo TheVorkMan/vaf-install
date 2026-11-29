@@ -38,7 +38,7 @@ Install package consists of:
 
 ## Build
 
-The ELF doesn't require SDK to build.
+The payload doesn't require SDK to build. Script also produces `.bin` and `.elf` versions -- `.bin` is recommended to use.
 
 ```sh
 ./build.sh                                     # local files only, binary then gets written in build/

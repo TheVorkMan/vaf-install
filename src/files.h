@@ -16,12 +16,14 @@
    in the archive and in the local folder, which is also the name on the console;
    `dir` is the folder it lands in, made when it is missing; `max` is the largest
    file that could still be this one; `stale` is the pre-rendered copy the console
-   prefers over it, removed after it lands, or NULL. */
+   prefers over it, removed after it lands, or empty when there is none. The
+   names live in the row itself, not behind a pointer, because a pointer in a
+   read-only table is a relocation and a bin loader applies none. */
 typedef struct {
-  const char *name;
-  const char *dir;
+  char name[48];
+  char dir[48];
   unsigned max;
-  const char *stale;
+  char stale[48];
 } vaf_file;
 
 /* 1 when `path` is a folder that can be opened, 0 otherwise. */

@@ -133,23 +133,30 @@ static int resolve_loaded(const char *name, void **out)
   return -1;
 }
 
-static const char *const LIB_DIRS[] = {
-  "/system/common/lib/",
-  "/system/priv/lib/",
-  "/system_ex/common_ex/lib/",
-  "/system_ex/priv_ex/lib/",
-  NULL
-};
+/* The folders a library is loaded from, tried in order. Returned rather than
+   kept in a table of pointers, which is a relocation and a bin loader applies
+   none. */
+static const char *lib_dir(int index)
+{
+  switch (index) {
+    case 0: return "/system/common/lib/";
+    case 1: return "/system/priv/lib/";
+    case 2: return "/system_ex/common_ex/lib/";
+    case 3: return "/system_ex/priv_ex/lib/";
+    default: return NULL;
+  }
+}
 
 static int load_by_path(const char *name)
 {
   char path[256];
+  const char *dir;
   int module = 0;
   int i;
   long rc;
 
-  for (i = 0; LIB_DIRS[i] != NULL; i++) {
-    if ((size_t)snprintf(path, sizeof(path), "%s%s", LIB_DIRS[i], name) >= sizeof(path)) {
+  for (i = 0; (dir = lib_dir(i)) != NULL; i++) {
+    if ((size_t)snprintf(path, sizeof(path), "%s%s", dir, name) >= sizeof(path)) {
       continue;
     }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build build/vaf-install.elf.
+# Build build/vaf-install.elf and build/vaf-install.bin.
 #
 #   ./build.sh                                     # no URL, local files only (warns)
 #   ./build.sh http://192.168.1.10:8000/vaf.zip    # another archive baked in
@@ -35,6 +35,8 @@ make ${flags[@]+"${flags[@]}"}
 
 elf=build/vaf-install.elf
 echo "==> $(pwd)/$elf ($(ls -lh "$elf" | awk '{print $5}'))"
+bin=build/vaf-install.bin
+echo "==> $(pwd)/$bin ($(ls -lh "$bin" | awk '{print $5}'))"
 if [ -n "$ARCHIVE_URL" ]; then
   echo "==> download URL: $ARCHIVE_URL"
 fi

@@ -52,12 +52,17 @@
 
 #define SAVE_LIBRARY_NAME "libSceFsInternalForVsh.sprx"
 
-static const char *const SAVE_LIBRARIES[] = {
-  "/system/priv/lib/" SAVE_LIBRARY_NAME,
-  "/system/common/lib/" SAVE_LIBRARY_NAME,
-  SAVE_LIBRARY_NAME,
-  NULL
-};
+/* The places the library is looked for, in order. Returned rather than kept in a
+   table of pointers, which is a relocation and a bin loader applies none. */
+static const char *save_library(int index)
+{
+  switch (index) {
+    case 0: return "/system/priv/lib/" SAVE_LIBRARY_NAME;
+    case 1: return "/system/common/lib/" SAVE_LIBRARY_NAME;
+    case 2: return SAVE_LIBRARY_NAME;
+    default: return NULL;
+  }
+}
 
 #define WORK_DIR SAVE_WORK_DIR
 #define WORK_IMAGE WORK_DIR "/image"
@@ -567,12 +572,11 @@ static int load_save_module(const char *path)
    firmware, so a miss on one is not the end: the next location is tried. */
 static int load_save_library(void)
 {
+  const char *path;
   int i;
   int handle = 0;
 
-  for (i = 0; SAVE_LIBRARIES[i] != NULL && handle <= 0; i++) {
-    const char *path = SAVE_LIBRARIES[i];
-
+  for (i = 0; (path = save_library(i)) != NULL && handle <= 0; i++) {
     if (path[0] == '/') {
       vafi_log("save", "%s: %s", path, exists(path) ? "present" : "not found there");
     }

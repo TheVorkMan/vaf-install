@@ -1,7 +1,11 @@
 # vaf-install -- one payload for the image, the save and the icon.
 #
-#   make                  -> build/vaf-install.elf, no download URL, local files only
+#   make                  -> build/vaf-install.elf and build/vaf-install.bin
 #   make ARCHIVE_URL=... [ARCHIVE_URL_2=...]  -> download URLs baked in
+#
+# The elf is what elfldr takes on port 9021. The bin is the same payload laid out
+# by src/bin.ld, which a bin loader on port 9090 takes as well: it wants ELF magic
+# and a payload that needs no relocations, not a copy of the sections.
 #
 # The payload is freestanding: no SDK, no libc, the host gcc and the small
 # runtime in src/ps4. Everything the console's own libraries provide (network,
@@ -23,6 +27,8 @@ HDRS := $(sort $(wildcard src/*.h)) \
 
 BUILD := build
 ELF := $(BUILD)/vaf-install.elf
+BIN := $(BUILD)/vaf-install.bin
+BIN_SCRIPT := src/bin.ld
 
 CFLAGS := -std=c99 -O2 -Wall -Wextra \
           -ffreestanding -fno-stack-protector \
@@ -46,7 +52,16 @@ LDFLAGS := -nostdlib -nostartfiles -static-pie \
            -Wl,-e,_start -Wl,--build-id=none \
            -Wl,-z,max-page-size=0x1000 -Wl,-z,noexecstack
 
-all: $(ELF)
+# The same code at address 0, linked as a plain executable with src/bin.ld so
+# that the image holds nothing the loader would have to relocate or clear.
+BIN_CFLAGS := $(CFLAGS) -DVAF_BINLOADER=1
+BIN_LDFLAGS := -nostdlib -nostartfiles -static \
+               -Wl,-e,_start -Wl,--build-id=none \
+               -Wl,-T,$(BIN_SCRIPT) \
+               -Wl,-z,max-page-size=0x1000 -Wl,-z,noexecstack \
+               -Wl,--no-warn-rwx-segments
+
+all: $(ELF) $(BIN)
 
 $(ELF): $(SRCS) $(HDRS)
 	@mkdir -p $(BUILD)
@@ -55,7 +70,18 @@ ifeq ($(ARCHIVE_URL),)
 endif
 	$(CC) $(CFLAGS) $(SRCS) $(LDFLAGS) -o $@
 
+$(BIN): $(SRCS) $(HDRS) $(BIN_SCRIPT) $(ELF)
+	@mkdir -p $(BUILD)
+	@if readelf -rW $(ELF) | grep -q 'R_X86_64'; then \
+	  echo "error: the payload still needs relocations, the loader applies none" >&2; \
+	  exit 1; \
+	fi
+	$(CC) $(BIN_CFLAGS) $(SRCS) $(BIN_LDFLAGS) -o $@
+	@echo "==> $@ ($$(ls -lh $@ | awk '{print $$5}'))"
+
+bin: $(BIN)
+
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all clean
+.PHONY: all bin clean

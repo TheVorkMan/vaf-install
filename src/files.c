@@ -192,7 +192,7 @@ int vaf_files_install(const vaf_file *file, const unsigned char *data, size_t si
 
   /* The console prefers the pre-rendered .dds over the picture, so a stale one
      would keep the old art on screen. */
-  if (file->stale != NULL) {
+  if (file->stale[0] != '\0') {
     char stale[VAF_PATH_MAX];
 
     if ((size_t)snprintf(stale, sizeof(stale), "%s/%s", file->dir, file->stale) <

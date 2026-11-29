@@ -30,6 +30,7 @@
    folder live, so it is made on every run and its existence means nothing. */
 #define LOCAL_DIR_PRIMARY "/data/vaf-install"
 #define LOCAL_DIR_USB "/mnt/usb0/vaf-install"
+#define LOCAL_DIR_USB_1 "/mnt/usb1/vaf-install"
 
 /* The release archive itself, when it is already on the console: a folder that
    holds it installs from it and the single files are not read. */
