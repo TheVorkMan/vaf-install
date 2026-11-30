@@ -45,6 +45,7 @@
 #define PIC1_FILE "pic1.png"
 #define ICON_DDS "icon0.dds"
 #define PIC1_DDS "pic1.dds"
+#define PIC1_DDS_FILE "pic1.dds"  /* an optional pre-rendered splash */
 #define FAKE_SIGNIN_PAYLOAD_FILE "fake-signin.bin"
 
 /* Anything larger than these is not the file it claims to be. */

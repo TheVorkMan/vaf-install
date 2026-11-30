@@ -160,6 +160,17 @@ int vaf_files_install(const vaf_file *file, const unsigned char *data, size_t si
     return -1;
   }
 
+  /* The console would otherwise keep drawing the copy it made of the old file,
+     so this row is deleted first and only then written. */
+  if (file->unlink_first) {
+    if (unlink(target) == 0) {
+      vafi_log("files", "removed %s", target);
+    } else if (errno != ENOENT) {
+      vafi_log("files", "cannot remove the old %s (%d)", target, errno);
+      return -1;
+    }
+  }
+
   unlink(part);
 
   fd = open(part, O_WRONLY | O_CREAT | O_TRUNC, 0666);

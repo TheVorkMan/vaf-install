@@ -16,14 +16,17 @@
    in the archive and in the local folder, which is also the name on the console;
    `dir` is the folder it lands in, made when it is missing; `max` is the largest
    file that could still be this one; `stale` is the pre-rendered copy the console
-   prefers over it, removed after it lands, or empty when there is none. The
-   names live in the row itself, not behind a pointer, because a pointer in a
-   read-only table is a relocation and a bin loader applies none. */
+   prefers over it, removed after it lands, or empty when there is none;
+   `unlink_first` removes the target before it is written, for a file the console
+   would otherwise keep. The names live in the row itself, not behind a pointer,
+   because a pointer in a read-only table is a relocation and a bin loader applies
+   none. */
 typedef struct {
   char name[48];
   char dir[48];
   unsigned max;
   char stale[48];
+  int unlink_first;
 } vaf_file;
 
 /* 1 when `path` is a folder that can be opened, 0 otherwise. */
@@ -42,8 +45,9 @@ int vafi_files_read(const char *path, size_t max, unsigned char **data, size_t *
 
 /* Writes `data` to `<dir>/<name>.part` and renames it over `<dir>/<name>`, then
    removes `<dir>/<stale>` when the row names one, so a run that dies half way
-   leaves the old file in place. An empty file is skipped and returns 0. Returns
-   0 when the file is in place. */
+   leaves the old file in place. A row with `unlink_first` removes the target
+   before the write instead. An empty file is skipped and returns 0. Returns 0
+   when the file is in place. */
 int vaf_files_install(const vaf_file *file, const unsigned char *data, size_t size);
 
 #endif

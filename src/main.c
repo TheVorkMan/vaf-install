@@ -4,6 +4,7 @@
  *   localstorage.aes   the file inside the save, which fakes the payload auth
  *   icon0.png          the tile the console shows for the app
  *   pic1.png           the picture the console shows behind that tile
+ *   pic1.dds           an optional pre-rendered splash, put over the old one
  *   fake-signin.bin    a payload for /data/payloads
  *
  * They come from one place, looked for in this order:
@@ -46,9 +47,11 @@
    the pre-rendered copy to remove afterwards, or an empty name when there is
    none. */
 static const vaf_file FILES[] = {
-  { ICON_FILE, APPMETA_DIR, TILE_MAX, ICON_DDS },
-  { PIC1_FILE, APPMETA_DIR, TILE_MAX, PIC1_DDS },
-  { FAKE_SIGNIN_PAYLOAD_FILE, PAYLOAD_DIR, PAYLOAD_MAX, "" },
+  { ICON_FILE, APPMETA_DIR, TILE_MAX, ICON_DDS, 0 },
+  { PIC1_FILE, APPMETA_DIR, TILE_MAX, PIC1_DDS, 0 },
+  /* After pic1.png, which removes the .dds, so a supplied copy wins. */
+  { PIC1_DDS_FILE, APPMETA_DIR, TILE_MAX, "", 1 },
+  { FAKE_SIGNIN_PAYLOAD_FILE, PAYLOAD_DIR, PAYLOAD_MAX, "", 0 },
 };
 
 #define FILE_COUNT (sizeof(FILES) / sizeof(FILES[0]))

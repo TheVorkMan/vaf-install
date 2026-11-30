@@ -10,6 +10,7 @@ Install package consists of:
 | `localstorage.aes` | Save patch which is only 208 bytes | inside the Vue's own save |
 | `icon0.png` | Tile icon | `/user/appmeta/CUSA00960/icon0.png` |
 | `pic1.png` | Splash picture | `/user/appmeta/CUSA00960/pic1.png` |
+| `pic1.dds` | Pre-rendered splash | `/user/appmeta/CUSA00960/pic1.dds` |
 | `fake-signin.bin` | Just copied in local storage, not executed | `/data/payloads/fake-signin.bin` |
 
 ## Where does it gets files
@@ -32,7 +33,7 @@ Install package consists of:
 
     Zip archive: if placed in `/data/vaf-install` or on root of USB storage in `vaf-install` folder, zip archive will be used as how Online way does it. Standalone files will be ignored.
 
-    Standalone files: `download0.dat.zip`, `localstorage.aes`, `icon0.png`, `pic1.png`, `fake-signin.bin` can be also placed in `/data/vaf-install` or `vaf-install` in the root of USB storage. If there no .zip archive - they'll be used instead.
+    Standalone files: `download0.dat.zip`, `localstorage.aes`, `icon0.png`, `pic1.png`, `pic1.dds`, `fake-signin.bin` can be also placed in `/data/vaf-install` or `vaf-install` in the root of USB storage. If there no .zip archive - they'll be used instead.
 
     If some files are not present - they'll be just skipped entirely and will be not installed nor removed.
 
