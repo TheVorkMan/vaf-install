@@ -1,12 +1,13 @@
 # vaf-install -- one payload for the image and the icon.
 #
-#   make                  -> build/vaf-install.elf and build/vaf-install.bin
+#   make                  -> build/vaf-install.bin
+#   make WITH_ELF=1       -> also build/vaf-install.elf
 #   make ARCHIVE_URL=... [ARCHIVE_URL_2=...]  -> download URLs baked in
 #   make WITH_SAVE=1      -> also write localstorage.aes into the console's save
 #
-# The elf is what elfldr takes on port 9021. The bin is the same payload laid out
-# by src/bin.ld, which a bin loader on port 9090 takes as well: it wants ELF magic
-# and a payload that needs no relocations, not a copy of the sections.
+# The bin is the payload laid out by src/bin.ld, which a bin loader on port 9090
+# takes: it wants ELF magic and a payload that needs no relocations, not a copy
+# of the sections. The elf for elfldr on port 9021 is only built with WITH_ELF=1.
 #
 # The payload is freestanding: no SDK, no libc, the host gcc and the small
 # runtime in src/ps4. Everything the console's own libraries provide (network,
@@ -71,21 +72,33 @@ BIN_LDFLAGS := -nostdlib -nostartfiles -static \
                -Wl,-z,max-page-size=0x1000 -Wl,-z,noexecstack \
                -Wl,--no-warn-rwx-segments
 
-all: $(ELF) $(BIN)
+# The elf is optional: only a bin loader is needed for the usual install, and
+# elfldr takes the bin as well.
+ifeq ($(WITH_ELF),)
+ARTIFACTS := $(BIN)
+BIN_DEPS :=
+else
+ARTIFACTS := $(ELF) $(BIN)
+BIN_DEPS := $(ELF)
+endif
+
+all: $(ARTIFACTS)
 
 $(ELF): $(SRCS) $(HDRS)
 	@mkdir -p $(BUILD)
-ifeq ($(ARCHIVE_URL),)
-	@echo "warning: no ARCHIVE_URL given -- the ELF installs from the local files only" >&2
-endif
 	$(CC) $(CFLAGS) $(SRCS) $(LDFLAGS) -o $@
 
-$(BIN): $(SRCS) $(HDRS) $(BIN_SCRIPT) $(ELF)
+$(BIN): $(SRCS) $(HDRS) $(BIN_SCRIPT) $(BIN_DEPS)
 	@mkdir -p $(BUILD)
+ifeq ($(ARCHIVE_URL),)
+	@echo "warning: no ARCHIVE_URL given -- the payload installs from the local files only" >&2
+endif
+ifneq ($(WITH_ELF),)
 	@if readelf -rW $(ELF) | grep -q 'R_X86_64'; then \
 	  echo "error: the payload still needs relocations, the loader applies none" >&2; \
 	  exit 1; \
 	fi
+endif
 	$(CC) $(BIN_CFLAGS) $(SRCS) $(BIN_LDFLAGS) -o $@
 	@echo "==> $@ ($$(ls -lh $@ | awk '{print $$5}'))"
 

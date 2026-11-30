@@ -11,6 +11,7 @@ Install package consists of:
 | `icon0.png` | Tile icon | `/user/appmeta/CUSA00960/icon0.png` |
 | `pic1.png` | Splash picture | `/user/appmeta/CUSA00960/pic1.png` |
 | `pic1.dds` | Pre-rendered splash | `/user/appmeta/CUSA00960/pic1.dds` |
+| `localstorage.aes` | Save patch which is only 208 bytes (only in a `--with-save` build) | inside the Vue's own save |
 
 ## Where does it gets files
 
@@ -38,19 +39,16 @@ Install package consists of:
 
 ## Build
 
-The payload doesn't require SDK to build. Script also produces `.bin` and `.elf` versions -- `.bin` is recommended to use.
+The payload doesn't require SDK to build. Script produces `.bin` version as default, but `.elf` build for elfldr can be enabled.
 
 ```sh
 ./build.sh                                     # local files only, binary then gets written in build/
 ./build.sh http://192.168.x.xxx:8000/vaf.zip   # Address 
 ./build.sh http://192.168.1.10:8000/vaf.zip https://example.com/vaf.zip  # You can add a fallback ip
 ./build.sh https://github.com/TheVorkMan/vue-after-slop/releases/latest/download/vaf-install.zip
-./build.sh --with-save                         # also write localstorage.aes into the Vue save
+./build.sh --with-save                         # also enables save patch functionality
+./build.sh --with-elf                          # build elf alongside bin
 ```
-
-The default payload only writes, unpacks, copies and deletes files: it has no save step, so an
-archive without `localstorage.aes` installs cleanly. `--with-save` compiles the save step back in
-for the save-based install.
 
 ## Log
 
