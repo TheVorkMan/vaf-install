@@ -1,11 +1,12 @@
-/* vaf-install: the image, the save, the icon and the payload in one run.
+/* vaf-install: the image and the icon in one run.
  *
  *   download0.dat      the image the app mounts (in the archive as a zip)
- *   localstorage.aes   the file inside the save, which fakes the payload auth
  *   icon0.png          the tile the console shows for the app
  *   pic1.png           the picture the console shows behind that tile
  *   pic1.dds           an optional pre-rendered splash, put over the old one
- *   fake-signin.bin    a payload for /data/payloads
+ *
+ * The save step is not in this build: localstorage.aes is only written by a
+ * payload built with WITH_SAVE=1, which adds it back as a step of its own.
  *
  * They come from one place, looked for in this order:
  *
@@ -40,7 +41,9 @@
 #include "image.h"
 #include "log.h"
 #include "notify.h"
+#ifdef VAF_WITH_SAVE
 #include "save.h"
+#endif
 
 /* The files whose whole step is "put this where it belongs". A row is a name in
    the archive, the folder it lands in, the largest size still worth reading, and
@@ -49,15 +52,22 @@
 static const vaf_file FILES[] = {
   { ICON_FILE, APPMETA_DIR, TILE_MAX, ICON_DDS, 0 },
   { PIC1_FILE, APPMETA_DIR, TILE_MAX, PIC1_DDS, 0 },
-  /* After pic1.png, which removes the .dds, so a supplied copy wins. */
   { PIC1_DDS_FILE, APPMETA_DIR, TILE_MAX, "", 1 },
-  { FAKE_SIGNIN_PAYLOAD_FILE, PAYLOAD_DIR, PAYLOAD_MAX, "", 0 },
 };
 
 #define FILE_COUNT (sizeof(FILES) / sizeof(FILES[0]))
 
-/* The image and the save come first in every list this file builds. */
-#define STEP_COUNT (2 + FILE_COUNT)
+/* The image comes first in every list this file builds, the save step when the
+   build has one, then the plain files. */
+#ifdef VAF_WITH_SAVE
+#define SAVE_STEP_COUNT 1
+#else
+#define SAVE_STEP_COUNT 0
+#endif
+#define STEP_COUNT (1 + SAVE_STEP_COUNT + FILE_COUNT)
+#define IMAGE_STEP 0
+#define SAVE_STEP (IMAGE_STEP + 1)
+#define FILE_STEP(i) (IMAGE_STEP + 1 + SAVE_STEP_COUNT + (i))
 
 /* The two URLs baked in at build time, tried in order. Both are NULL when the
    build was given none. Returned rather than kept in a table of pointers, which
@@ -97,7 +107,10 @@ static int dir_has_any(const char *dir)
 {
   size_t i;
 
-  if (dir_has(dir, IMAGE_FILE) || dir_has(dir, SAVE_FILE)) return 1;
+  if (dir_has(dir, IMAGE_FILE)) return 1;
+#ifdef VAF_WITH_SAVE
+  if (dir_has(dir, SAVE_FILE)) return 1;
+#endif
 
   for (i = 0; i < FILE_COUNT; i++) {
     if (dir_has(dir, FILES[i].name)) return 1;
@@ -262,9 +275,11 @@ int main(void)
 {
   vaf_archive_entry steps[STEP_COUNT];
   unsigned char *image = NULL;
-  unsigned char *save = NULL;
   size_t image_len = 0;
+#ifdef VAF_WITH_SAVE
+  unsigned char *save = NULL;
   size_t save_len = 0;
+#endif
   char err[256];
   char listing[512];
   const char *archive_dir;
@@ -281,9 +296,11 @@ int main(void)
     steps[i].size = 0;
   }
 
-  steps[0].name = IMAGE_FILE;
-  steps[1].name = SAVE_FILE;
-  for (i = 0; i < FILE_COUNT; i++) steps[2 + i].name = FILES[i].name;
+  steps[IMAGE_STEP].name = IMAGE_FILE;
+#ifdef VAF_WITH_SAVE
+  steps[SAVE_STEP].name = SAVE_FILE;
+#endif
+  for (i = 0; i < FILE_COUNT; i++) steps[FILE_STEP(i)].name = FILES[i].name;
 
   /* The report and the save's work folder live in the primary folder, so it is
      made before the log is opened; the files, not this folder, are the source. */
@@ -292,7 +309,7 @@ int main(void)
   }
 
   vafi_log_open(LOG_PATH, 0);
-  vafi_log("main", "vaf-install: the image, the save and files");
+  vafi_log("main", "vaf-install: the image and the files");
   if (local_dir_state > 0) vafi_log("main", "made %s", LOCAL_DIR_PRIMARY);
   else if (local_dir_state < 0) {
     vafi_log("main", "%s is missing and could not be made", LOCAL_DIR_PRIMARY);
@@ -319,11 +336,15 @@ int main(void)
                listing[0] ? listing : "none of the files");
   } else if ((dir = find_local_dir()) != NULL) {
     vafi_log("main", "local folder: %s (nothing is downloaded)", dir);
-    (void)read_local(dir, steps[0].name, IMAGE_MAX, &steps[0].data, &steps[0].size);
-    (void)read_local(dir, steps[1].name, SAVE_MAX, &steps[1].data, &steps[1].size);
+    (void)read_local(dir, steps[IMAGE_STEP].name, IMAGE_MAX,
+                     &steps[IMAGE_STEP].data, &steps[IMAGE_STEP].size);
+#ifdef VAF_WITH_SAVE
+    (void)read_local(dir, steps[SAVE_STEP].name, SAVE_MAX,
+                     &steps[SAVE_STEP].data, &steps[SAVE_STEP].size);
+#endif
     for (i = 0; i < FILE_COUNT; i++) {
       (void)read_local(dir, FILES[i].name, FILES[i].max,
-                       &steps[2 + i].data, &steps[2 + i].size);
+                       &steps[FILE_STEP(i)].data, &steps[FILE_STEP(i)].size);
     }
 
     list_found(steps, listing, sizeof(listing));
@@ -343,10 +364,12 @@ int main(void)
     from_archive = 1;
   }
 
-  image = steps[0].data;
-  image_len = steps[0].size;
-  save = steps[1].data;
-  save_len = steps[1].size;
+  image = steps[IMAGE_STEP].data;
+  image_len = steps[IMAGE_STEP].size;
+#ifdef VAF_WITH_SAVE
+  save = steps[SAVE_STEP].data;
+  save_len = steps[SAVE_STEP].size;
+#endif
 
   if (from_archive) {
     for (i = 0; i < STEP_COUNT; i++) {
@@ -379,6 +402,7 @@ int main(void)
     vafi_log("main", "no " IMAGE_FILE ": skipping the image");
   }
 
+#ifdef VAF_WITH_SAVE
   if (!stop && save != NULL) {
     if (vaf_save_install(save, save_len) != 0) {
       result = -1;
@@ -392,10 +416,11 @@ int main(void)
   } else if (!stop) {
     vafi_log("main", "no " SAVE_FILE ": skipping the save");
   }
+#endif
 
   for (i = 0; !stop && i < FILE_COUNT; i++) {
-    unsigned char *data = steps[2 + i].data;
-    size_t size = steps[2 + i].size;
+    unsigned char *data = steps[FILE_STEP(i)].data;
+    size_t size = steps[FILE_STEP(i)].size;
 
     if (data == NULL) {
       vafi_log("main", "no %s: skipping", FILES[i].name);
@@ -410,7 +435,7 @@ int main(void)
     }
 
     free(data);
-    steps[2 + i].data = NULL;
+    steps[FILE_STEP(i)].data = NULL;
   }
 
   if (stop) {

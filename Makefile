@@ -1,7 +1,8 @@
-# vaf-install -- one payload for the image, the save and the icon.
+# vaf-install -- one payload for the image and the icon.
 #
 #   make                  -> build/vaf-install.elf and build/vaf-install.bin
 #   make ARCHIVE_URL=... [ARCHIVE_URL_2=...]  -> download URLs baked in
+#   make WITH_SAVE=1      -> also write localstorage.aes into the console's save
 #
 # The elf is what elfldr takes on port 9021. The bin is the same payload laid out
 # by src/bin.ld, which a bin loader on port 9090 takes as well: it wants ELF magic
@@ -35,6 +36,15 @@ CFLAGS := -std=c99 -O2 -Wall -Wextra \
           -fno-asynchronous-unwind-tables -fno-unwind-tables -fPIE \
           -nostdinc -isystem $(GCC_INCLUDE) \
           -Isrc -I$(RUNTIME)/include -I$(RUNTIME)
+
+# The save step is left out of the default payload: writing into the console's
+# Vue save is only wanted for the save-based install. WITH_SAVE=1 adds the code
+# back as a step of its own.
+ifneq ($(WITH_SAVE),)
+CFLAGS += -DVAF_WITH_SAVE=1
+else
+SRCS := $(filter-out src/save.c,$(SRCS))
+endif
 
 ifneq ($(ARCHIVE_URL),)
 CFLAGS += -DVAF_ARCHIVE_URL='"$(ARCHIVE_URL)"'

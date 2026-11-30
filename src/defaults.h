@@ -18,7 +18,6 @@
 /* Where things live on the console. */
 #define APP_DIR "/user/download/CUSA00960"
 #define APPMETA_DIR "/user/appmeta/CUSA00960"
-#define PAYLOAD_DIR "/data/payloads"
 #define SAVE_WORK_DIR "/data/vaf-install/work-dir"
 
 /* The report, rewritten on every run. */
@@ -45,15 +44,13 @@
 #define PIC1_FILE "pic1.png"
 #define ICON_DDS "icon0.dds"
 #define PIC1_DDS "pic1.dds"
-#define PIC1_DDS_FILE "pic1.dds"  /* an optional pre-rendered splash */
-#define FAKE_SIGNIN_PAYLOAD_FILE "fake-signin.bin"
+#define PIC1_DDS_FILE "pic1.dds"
 
 /* Anything larger than these is not the file it claims to be. */
 #define ARCHIVE_MAX (192u * 1024u * 1024u)
 #define IMAGE_MAX (64u * 1024u * 1024u)
 #define SAVE_MAX (64u * 1024u)
 #define TILE_MAX (16u * 1024u * 1024u)
-#define PAYLOAD_MAX (16u * 1024u * 1024u)
 
 /* The longest path this payload builds. */
 #define VAF_PATH_MAX 1024u
