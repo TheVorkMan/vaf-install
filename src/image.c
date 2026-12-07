@@ -132,37 +132,37 @@ static int installed(const char *target, const char *part, unsigned long long ex
   int fd;
 
   if (file_size(part, &size) == 0) {
-    vafi_log("image", "%s is still there (%llu bytes)", part, size);
+    log_printf("image", "%s is still there (%llu bytes)", part, size);
     return 0;
   }
 
   if (file_size(target, &size) != 0) {
-    vafi_log("image", "%s cannot be opened after the install", target);
+    log_printf("image", "%s cannot be opened after the install", target);
     return 0;
   }
 
   if (size != expected) {
-    vafi_log("image", "%s is %llu bytes, not %llu", target, size, expected);
+    log_printf("image", "%s is %llu bytes, not %llu", target, size, expected);
     return 0;
   }
 
   fd = open(target, O_RDONLY, 0);
   if (fd < 0) {
-    vafi_log("image", "%s cannot be read back (%d)", target, errno);
+    log_printf("image", "%s cannot be read back (%d)", target, errno);
     return 0;
   }
 
   if (lseek(fd, (off_t)PROBE_OFFSET, SEEK_SET) != (off_t)PROBE_OFFSET ||
       read(fd, seen, sizeof(seen)) != (ssize_t)sizeof(seen)) {
     close(fd);
-    vafi_log("image", "%s cannot be read at %llu (%d)", target, PROBE_OFFSET, errno);
+    log_printf("image", "%s cannot be read at %llu (%d)", target, PROBE_OFFSET, errno);
     return 0;
   }
 
   close(fd);
 
   if (memcmp(seen, probe, sizeof(seen)) != 0) {
-    vafi_log("image", "%s has %02x%02x%02x%02x at %llu, the archive has "
+    log_printf("image", "%s has %02x%02x%02x%02x at %llu, the archive has "
             "%02x%02x%02x%02x", target, seen[0], seen[1], seen[2], seen[3],
             PROBE_OFFSET, probe[0], probe[1], probe[2], probe[3]);
     return 0;
@@ -171,15 +171,15 @@ static int installed(const char *target, const char *part, unsigned long long ex
   return 1;
 }
 
-int vaf_image_install(const unsigned char *zip, size_t zip_size)
+int image_install(const unsigned char *zip, size_t zip_size)
 {
   unsigned long long entry_size = 0;
   unsigned long long info_size = 0;
   struct target out;
-  char target[VAF_PATH_MAX];
-  char part[VAF_PATH_MAX];
-  char info[VAF_PATH_MAX];
-  char err[VZ_ERR_LEN];
+  char target[PATH_LEN];
+  char part[PATH_LEN];
+  char info[PATH_LEN];
+  char err[ZIP_ERR_LEN];
   int rc;
 
   err[0] = '\0';
@@ -190,99 +190,99 @@ int vaf_image_install(const unsigned char *zip, size_t zip_size)
           sizeof(part) ||
       (size_t)snprintf(info, sizeof(info), "%s/" IMAGE_INFO, APP_DIR) >=
           sizeof(info)) {
-    vafi_log("image", "the path under %s is too long", APP_DIR);
+    log_printf("image", "the path under %s is too long", APP_DIR);
     return -1;
   }
 
-  if (vafi_files_make_dir(APP_DIR) != 0) {
-    vafi_log("image", "stopped: %s cannot be created", APP_DIR);
+  if (make_dir(APP_DIR) != 0) {
+    log_printf("image", "stopped: %s cannot be created", APP_DIR);
     return -1;
   }
 
-  vafi_log("image", "image: %s", target);
+  log_printf("image", "image: %s", target);
 
   out.fd = open(part, O_WRONLY | O_CREAT | O_TRUNC, 0666);
   out.bytes = 0;
   out.probe_ok = 0;
   if (out.fd < 0) {
-    vafi_log("image", "cannot create %s (%d)", part, errno);
+    log_printf("image", "cannot create %s (%d)", part, errno);
     return -1;
   }
 
-  rc = vz_extract_file(zip, zip_size, IMAGE_ENTRY, write_chunk, &out, &entry_size,
+  rc = zip_extract_file(zip, zip_size, IMAGE_ENTRY, write_chunk, &out, &entry_size,
                        err, sizeof(err));
 
   if (close(out.fd) != 0 && rc == 0) {
-    vafi_log("image", "cannot close %s (%d)", part, errno);
+    log_printf("image", "cannot close %s (%d)", part, errno);
     rc = -1;
   }
 
   if (rc != 0) {
-    vafi_log("image", "stopped: %s", err[0] ? err : "the image could not be written");
+    log_printf("image", "stopped: %s", err[0] ? err : "the image could not be written");
     unlink(part);
-    vafi_log("image", "the image on the console is unchanged");
+    log_printf("image", "the image on the console is unchanged");
     return -1;
   }
 
   if (out.bytes != entry_size) {
-    vafi_log("image", "wrote %llu of %llu bytes", out.bytes, entry_size);
+    log_printf("image", "wrote %llu of %llu bytes", out.bytes, entry_size);
     unlink(part);
-    vafi_log("image", "the image on the console is unchanged");
+    log_printf("image", "the image on the console is unchanged");
     return -1;
   }
 
   if (!out.probe_ok) {
-    vafi_log("image", "stopped: the archive is too short to be an image (%llu bytes)",
+    log_printf("image", "stopped: the archive is too short to be an image (%llu bytes)",
             entry_size);
     unlink(part);
     return -1;
   }
 
-  vafi_log("image", "the archive holds %llu bytes, magic %02x%02x%02x%02x at %llu",
+  log_printf("image", "the archive holds %llu bytes, magic %02x%02x%02x%02x at %llu",
           entry_size, out.probe[0], out.probe[1], out.probe[2], out.probe[3],
           PROBE_OFFSET);
-  vafi_log("image", "wrote %llu bytes to %s", out.bytes, part);
+  log_printf("image", "wrote %llu bytes to %s", out.bytes, part);
 
   if (rename(part, target) != 0) {
-    vafi_log("image", "cannot replace %s (%d)", target, errno);
+    log_printf("image", "cannot replace %s (%d)", target, errno);
   }
 
   if (!installed(target, part, entry_size, out.probe)) {
     unsigned long long left = 0;
 
     if (file_size(part, &left) != 0) {
-      vafi_log("image", "stopped: %s did not check out and %s is gone", target, part);
+      log_printf("image", "stopped: %s did not check out and %s is gone", target, part);
       return -1;
     }
 
-    vafi_log("image", "copying the image over %s in place (%llu bytes)", target, left);
+    log_printf("image", "copying the image over %s in place (%llu bytes)", target, left);
     if (copy_over(part, target) != 0) {
-      vafi_log("image", "stopped: %s could not be written", target);
+      log_printf("image", "stopped: %s could not be written", target);
       return -1;
     }
 
     if (unlink(part) != 0) {
-      vafi_log("image", "could not remove %s (%d) -- delete it by hand", part, errno);
+      log_printf("image", "could not remove %s (%d) -- delete it by hand", part, errno);
     }
 
     if (!installed(target, part, entry_size, out.probe)) {
-      vafi_log("image", "stopped: %s does not hold the new image", target);
-      vafi_log("image", "leave %s in place and report this log", target);
+      log_printf("image", "stopped: %s does not hold the new image", target);
+      log_printf("image", "leave %s in place and report this log", target);
       return -1;
     }
   }
 
-  vafi_log("image", "installed %s (%llu bytes)", target, entry_size);
+  log_printf("image", "installed %s (%llu bytes)", target, entry_size);
 
   /* The app may otherwise read the index it cached for the old image. */
   if (unlink(info) == 0) {
-    vafi_log("image", "removed %s", info);
+    log_printf("image", "removed %s", info);
   } else if (errno != ENOENT) {
-    vafi_log("image", "could not remove %s (%d) -- delete it by hand", info, errno);
+    log_printf("image", "could not remove %s (%d) -- delete it by hand", info, errno);
   }
 
   if (file_size(info, &info_size) == 0) {
-    vafi_log("image", "%s is still there (%llu bytes) -- delete it by hand", info,
+    log_printf("image", "%s is still there (%llu bytes) -- delete it by hand", info,
             info_size);
   }
 

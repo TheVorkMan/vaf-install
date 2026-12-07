@@ -10,8 +10,8 @@
  * entry is not an error: the payload installs what the archive carries and skips
  * the rest.
  */
-#ifndef VAF_ARCHIVE_ENTRIES_H
-#define VAF_ARCHIVE_ENTRIES_H
+#ifndef ARCHIVE_ENTRIES_H
+#define ARCHIVE_ENTRIES_H
 
 #include <stddef.h>
 
@@ -19,12 +19,12 @@ typedef struct {
   const char *name;        /* basename the archive entry is matched against */
   unsigned char *data;     /* filled in when the entry was found (malloc'ed) */
   size_t size;
-} vaf_archive_entry;
+} archive_entry;
 
 /* Reads every entry of `zip` and stores the ones named in `entries`. Returns 0
    when the archive could be read at all, -1 with a reason in `err` otherwise. */
-int vaf_archive_entries_pick(const unsigned char *zip, size_t zip_size,
-                             vaf_archive_entry *entries, size_t count,
-                             char *err, size_t err_size);
+int archive_entries_pick(const unsigned char *zip, size_t zip_size,
+                         archive_entry *entries, size_t count,
+                         char *err, size_t err_size);
 
 #endif

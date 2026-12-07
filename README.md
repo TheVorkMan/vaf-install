@@ -1,6 +1,6 @@
 # vaf-install
 
-Payload that installs everything needed for Vue-After-Free exploit implementations - including download0.dat image and other additional files.
+Payload that installs everything needed for Vue-After-Free exploit implementations - including download0.dat image and other additional files. Can also block Vue update installation.
 
 Install package consists of:
 
@@ -12,6 +12,10 @@ Install package consists of:
 | `pic1.png` | Splash picture | `/user/appmeta/CUSA00960/pic1.png` |
 | `pic1.dds` | Pre-rendered splash | `/user/appmeta/CUSA00960/pic1.dds` |
 | `localstorage.aes` | Save patch which is only 208 bytes (only in a `--with-save` build) | inside the Vue's own save |
+
+Update block is off by default - without `--with-guard` build option the payload won't change title's patch folder.
+
+To unblock it - see [user-update-blocker](https://github.com/TheVorkMan/user-update-blocker)
 
 ## Where does it gets files
 
@@ -47,6 +51,7 @@ The payload doesn't require SDK to build. Script produces `.bin` version as defa
 ./build.sh http://192.168.1.10:8000/vaf.zip https://example.com/vaf.zip  # You can add a fallback ip
 ./build.sh https://github.com/TheVorkMan/vue-after-slop/releases/latest/download/vaf-install.zip
 ./build.sh --with-save                         # also enables save patch functionality
+./build.sh --with-guard                        # locks the patch folder against updates
 ./build.sh --with-elf                          # build elf alongside bin
 ```
 
@@ -60,4 +65,5 @@ Utilises parts of these projects:
 
 - [garlic-worker](https://github.com/earthonion/garlic-worker) by [earthonion](https://github.com/earthonion)
 - [ps4_remote_pkg_installer](https://github.com/flatz/ps4_remote_pkg_installer) by [flatz](https://github.com/flatz)
-- And many others that LLM was basing it's code on.
+- "Update Guard" by [XxXJoker13XxX](https://github.com/Salru13)
+- And many others that contributed and LLM was basing it's code on.

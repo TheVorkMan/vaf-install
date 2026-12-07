@@ -15,7 +15,7 @@ static int send(const char *text)
 
   snprintf(line, sizeof(line), "<118>%s", text);
 
-  return (int)vaf_syscall(VAF_SYS_klog, 7, (long)line, 0, 0, 0, 0);
+  return (int)syscall6(SYS_KLOG, 7, (long)line, 0, 0, 0, 0);
 }
 
 int klog_printf(const char *fmt, ...)

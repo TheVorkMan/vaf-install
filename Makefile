@@ -4,6 +4,7 @@
 #   make WITH_ELF=1       -> also build/vaf-install.elf
 #   make ARCHIVE_URL=... [ARCHIVE_URL_2=...]  -> download URLs baked in
 #   make WITH_SAVE=1      -> also write localstorage.aes into the console's save
+#   make WITH_GUARD=1     -> also lock the patch folder against the console
 #
 # The bin is the payload laid out by src/bin.ld, which a bin loader on port 9090
 # takes: it wants ELF magic and a payload that needs no relocations, not a copy
@@ -42,19 +43,27 @@ CFLAGS := -std=c99 -O2 -Wall -Wextra \
 # Vue save is only wanted for the save-based install. WITH_SAVE=1 adds the code
 # back as a step of its own.
 ifneq ($(WITH_SAVE),)
-CFLAGS += -DVAF_WITH_SAVE=1
+CFLAGS += -DWITH_SAVE=1
 else
 SRCS := $(filter-out src/save.c,$(SRCS))
 endif
 
+# The update guard is a step of its own, off unless it is asked for: it locks
+# /user/patch/CUSA00960 so the console cannot replace the patch.
+ifneq ($(WITH_GUARD),)
+CFLAGS += -DWITH_GUARD=1
+else
+SRCS := $(filter-out src/guard.c,$(SRCS))
+endif
+
 ifneq ($(ARCHIVE_URL),)
-CFLAGS += -DVAF_ARCHIVE_URL='"$(ARCHIVE_URL)"'
+CFLAGS += -DARCHIVE_URL='"$(ARCHIVE_URL)"'
 endif
 
 # Tried after ARCHIVE_URL. A plain http URL on the local network is what a
 # console whose TLS stack cannot do ECDSA certificates needs.
 ifneq ($(ARCHIVE_URL_2),)
-CFLAGS += -DVAF_ARCHIVE_URL_2='"$(ARCHIVE_URL_2)"'
+CFLAGS += -DARCHIVE_URL_2='"$(ARCHIVE_URL_2)"'
 endif
 
 # ET_DYN with no interpreter, and only R_X86_64_RELATIVE relocations, because
@@ -65,7 +74,7 @@ LDFLAGS := -nostdlib -nostartfiles -static-pie \
 
 # The same code at address 0, linked as a plain executable with src/bin.ld so
 # that the image holds nothing the loader would have to relocate or clear.
-BIN_CFLAGS := $(CFLAGS) -DVAF_BINLOADER=1
+BIN_CFLAGS := $(CFLAGS) -DBINLOADER=1
 BIN_LDFLAGS := -nostdlib -nostartfiles -static \
                -Wl,-e,_start -Wl,--build-id=none \
                -Wl,-T,$(BIN_SCRIPT) \

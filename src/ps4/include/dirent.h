@@ -7,8 +7,8 @@
  * d_name is not guaranteed to be NUL-terminated, so callers copy d_namlen
  * bytes rather than treating it as a string.
  */
-#ifndef VAF_DIRENT_H
-#define VAF_DIRENT_H
+#ifndef PS4_DIRENT_H
+#define PS4_DIRENT_H
 
 #include <stddef.h>
 #include <stdint.h>

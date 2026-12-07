@@ -32,7 +32,7 @@
 #include "log.h"
 #include "ps4/syscall.h"
 
-#define VAF_HTTP_MAX (64u * 1024u * 1024u)
+#define HTTP_MAX (64u * 1024u * 1024u)
 #define HTTP_CHUNK 16384u
 
 // Stuff to get HTTP through. This is what needed for GH release download page for example.
@@ -82,9 +82,9 @@ static int (*http_all_headers)(int req_id, char **header,
                                unsigned long long *header_size);
 static int (*http_header_max)(int id, unsigned long long size);
 
-typedef int (*vaf_cert_callback)(int ssl_id, unsigned int verify_error,
+typedef int (*cert_callback)(int ssl_id, unsigned int verify_error,
                                  void *const certs[], int cert_count, void *arg);
-static int (*https_set_callback)(int tmpl_id, vaf_cert_callback callback,
+static int (*https_set_callback)(int tmpl_id, cert_callback callback,
                                  void *arg);
 static int (*https_get_ssl_error)(int id, int *err_num, unsigned int *detail);
 
@@ -99,7 +99,7 @@ static int list_modules(void)
 
   if (modules_listed) return 0;
 
-  rc = vaf_syscall(SYS_DYNLIB_GET_LIST, (long)module_ids, MAX_MODULES,
+  rc = syscall6(SYS_DYNLIB_GET_LIST, (long)module_ids, MAX_MODULES,
                    (long)&actual, 0, 0, 0);
   if (rc < 0) return -1;
 
@@ -110,7 +110,7 @@ static int list_modules(void)
 
 static int dlsym_in(int module, const char *name, void **out)
 {
-  long rc = vaf_syscall(VAF_SYS_dynlib_dlsym, module, (long)name, (long)out, 0, 0, 0);
+  long rc = syscall6(SYS_DYNLIB_DLSYM, module, (long)name, (long)out, 0, 0, 0);
 
   return (rc == 0 && *out != NULL) ? 0 : -1;
 }
@@ -128,7 +128,7 @@ static int resolve_loaded(const char *name, void **out)
     }
   }
 
-  if (dlsym_in(VAF_HANDLE_LIBKERNEL, name, out) == 0) return 0;
+  if (dlsym_in(HANDLE_LIBKERNEL, name, out) == 0) return 0;
 
   return -1;
 }
@@ -161,7 +161,7 @@ static int load_by_path(const char *name)
     }
 
     module = 0;
-    rc = vaf_syscall(VAF_SYS_dynlib_load_prx, (long)path, 0, (long)&module, 0, 0, 0);
+    rc = syscall6(SYS_DYNLIB_LOAD_PRX, (long)path, 0, (long)&module, 0, 0, 0);
 
     if (rc >= 0 && module > 0) {
       modules_listed = 0;
@@ -245,7 +245,7 @@ static int net_up(char *err, size_t err_size)
   }
 
   rc = net_init(0, 0, 0, 0, 0);
-  vafi_log("http", "sceNetInit: 0x%08x", (unsigned)rc);
+  log_printf("http", "sceNetInit: 0x%08x", (unsigned)rc);
 
   rc = net_pool_create("vaf-install", (int)NET_POOL_SIZE, 0);
   if (rc < 0) {
@@ -292,11 +292,11 @@ static int grow(unsigned char **buf, size_t *cap, size_t need)
   size_t size = *cap ? *cap : (1024u * 1024u);
 
   if (need <= *cap) return 0;
-  if (need > VAF_HTTP_MAX) return -1;
+  if (need > HTTP_MAX) return -1;
 
   while (size < need) {
     size *= 2;
-    if (size > VAF_HTTP_MAX) size = VAF_HTTP_MAX;
+    if (size > HTTP_MAX) size = HTTP_MAX;
   }
 
   bigger = (unsigned char *)malloc(size);
@@ -356,13 +356,13 @@ static int one_hop(const char *url, char *next, size_t next_size,
 
   if (https_set_callback != NULL) {
     rc = https_set_callback(tmpl, accept_certificate, NULL);
-    if (rc != 0) vafi_log("http", "sceHttpsSetSslCallback: 0x%08x", (unsigned)rc);
+    if (rc != 0) log_printf("http", "sceHttpsSetSslCallback: 0x%08x", (unsigned)rc);
   }
 
   if (http_header_max != NULL) {
     rc = http_header_max(tmpl, HTTP_HEADER_MAX);
     if (rc != 0) {
-      vafi_log("http", "sceHttpSetResponseHeaderMaxSize(template): 0x%08x",
+      log_printf("http", "sceHttpSetResponseHeaderMaxSize(template): 0x%08x",
               (unsigned)rc);
     }
   }
@@ -384,7 +384,7 @@ static int one_hop(const char *url, char *next, size_t next_size,
   if (http_header_max != NULL) {
     rc = http_header_max(req, HTTP_HEADER_MAX);
     if (rc != 0) {
-      vafi_log("http", "sceHttpSetResponseHeaderMaxSize(request): 0x%08x",
+      log_printf("http", "sceHttpSetResponseHeaderMaxSize(request): 0x%08x",
               (unsigned)rc);
     }
   }
@@ -425,7 +425,7 @@ static int one_hop(const char *url, char *next, size_t next_size,
     if (rc < 0) length = 0;
   }
 
-  if (length > VAF_HTTP_MAX) {
+  if (length > HTTP_MAX) {
     snprintf(err, err_size, "the file is %llu bytes, larger than this payload accepts",
              length);
     goto done;
@@ -458,7 +458,7 @@ static int one_hop(const char *url, char *next, size_t next_size,
 
     got += (size_t)rc;
 
-    if (got >= VAF_HTTP_MAX) {
+    if (got >= HTTP_MAX) {
       snprintf(err, err_size, "the file is larger than this payload accepts");
       goto done;
     }
@@ -661,7 +661,7 @@ static int read_location(int req, int status, const char *url, char *next,
     return -1;
   }
 
-  vafi_log("http", "%d: %s", status, next);
+  log_printf("http", "%d: %s", status, next);
 
   return 0;
 }
@@ -680,7 +680,7 @@ static int accept_certificate(int ssl_id, unsigned int verify_error,
 
   if (verify_error != 0 && !reported) {
     reported = 1;
-    vafi_log("http", "the system rejected the certificate (0x%08x), accepting it",
+    log_printf("http", "the system rejected the certificate (0x%08x), accepting it",
             verify_error);
   }
 
@@ -697,11 +697,11 @@ static void log_ssl_error(int tmpl)
   if (https_get_ssl_error == NULL) return;
   if (https_get_ssl_error(tmpl, &ssl_err, &detail) != 0) return;
 
-  vafi_log("http", "ssl error %d, detail 0x%08x", ssl_err, detail);
+  log_printf("http", "ssl error %d, detail 0x%08x", ssl_err, detail);
 }
 
-int vafi_http_get(const char *url, unsigned char **data, size_t *size,
-                 char *err, size_t err_size)
+int http_get(const char *url, unsigned char **data, size_t *size,
+             char *err, size_t err_size)
 {
   char current[HTTP_URL_MAX];
   char next[HTTP_URL_MAX];

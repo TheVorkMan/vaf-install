@@ -4,7 +4,7 @@
  * The .part name next to the target is the whole of the care taken here: the
  * finished file is renamed over the old one, so the console either has the new
  * file or the one it had. Nothing is read back and nothing is checked against
- * the bytes -- `vaf_file.max` is only there to keep a wrong entry out of memory.
+ * the bytes -- `file_spec.max` is only there to keep a wrong entry out of memory.
  * A row that names a `stale` copy has it unlinked once the file is in place,
  * because the console draws that pre-rendered copy instead of the new file.
  */
@@ -34,7 +34,7 @@ static int write_all(int fd, const unsigned char *data, size_t len)
   return 0;
 }
 
-int vafi_files_dir(const char *path)
+int dir_exists(const char *path)
 {
   int fd = open(path, O_RDONLY | O_DIRECTORY, 0);
 
@@ -43,7 +43,7 @@ int vafi_files_dir(const char *path)
   return 1;
 }
 
-int vafi_files_exists(const char *path)
+int file_exists(const char *path)
 {
   int fd = open(path, O_RDONLY, 0);
 
@@ -52,13 +52,13 @@ int vafi_files_exists(const char *path)
   return 1;
 }
 
-int vafi_files_make_dir(const char *path)
+int make_dir(const char *path)
 {
-  char buf[VAF_PATH_MAX];
+  char buf[PATH_LEN];
   size_t i;
 
   if (strlen(path) >= sizeof(buf)) {
-    vafi_log("files", "the path %s is too long", path);
+    log_printf("files", "the path %s is too long", path);
     return -1;
   }
   memcpy(buf, path, strlen(path) + 1);
@@ -69,21 +69,21 @@ int vafi_files_make_dir(const char *path)
 
     buf[i] = '\0';
     if (mkdir(buf, 0777) != 0 && errno != EEXIST) {
-      vafi_log("files", "cannot create %s (%d)", buf, errno);
+      log_printf("files", "cannot create %s (%d)", buf, errno);
       return -1;
     }
     buf[i] = '/';
   }
 
   if (mkdir(buf, 0777) != 0 && errno != EEXIST) {
-    vafi_log("files", "cannot create %s (%d)", buf, errno);
+    log_printf("files", "cannot create %s (%d)", buf, errno);
     return -1;
   }
 
   return 0;
 }
 
-int vafi_files_read(const char *path, size_t max, unsigned char **data, size_t *size)
+int read_file(const char *path, size_t max, unsigned char **data, size_t *size)
 {
   unsigned char *buf;
   off_t end;
@@ -131,32 +131,32 @@ int vafi_files_read(const char *path, size_t max, unsigned char **data, size_t *
   return 0;
 }
 
-int vaf_files_install(const vaf_file *file, const unsigned char *data, size_t size)
+int install_file(const file_spec *file, const unsigned char *data, size_t size)
 {
-  char target[VAF_PATH_MAX];
-  char part[VAF_PATH_MAX];
+  char target[PATH_LEN];
+  char part[PATH_LEN];
   int fd;
 
   if (file == NULL || data == NULL) return -1;
 
   if (size == 0) {
-    vafi_log("files", "%s is empty, skipped", file->name);
+    log_printf("files", "%s is empty, skipped", file->name);
     return 0;
   }
 
   if (size > file->max) {
-    vafi_log("files", "%s is %lu bytes, more than this file can be", file->name,
-            (unsigned long)size);
+    log_printf("files", "%s is %lu bytes, more than this file can be",
+               file->name, (unsigned long)size);
     return -1;
   }
 
-  if (vafi_files_make_dir(file->dir) != 0) return -1;
+  if (make_dir(file->dir) != 0) return -1;
 
   if ((size_t)snprintf(target, sizeof(target), "%s/%s", file->dir, file->name) >=
           sizeof(target) ||
       (size_t)snprintf(part, sizeof(part), "%s/%s.part", file->dir, file->name) >=
           sizeof(part)) {
-    vafi_log("files", "the path %s/%s is too long", file->dir, file->name);
+    log_printf("files", "the path %s/%s is too long", file->dir, file->name);
     return -1;
   }
 
@@ -164,9 +164,9 @@ int vaf_files_install(const vaf_file *file, const unsigned char *data, size_t si
      so this row is deleted first and only then written. */
   if (file->unlink_first) {
     if (unlink(target) == 0) {
-      vafi_log("files", "removed %s", target);
+      log_printf("files", "removed %s", target);
     } else if (errno != ENOENT) {
-      vafi_log("files", "cannot remove the old %s (%d)", target, errno);
+      log_printf("files", "cannot remove the old %s (%d)", target, errno);
       return -1;
     }
   }
@@ -175,12 +175,12 @@ int vaf_files_install(const vaf_file *file, const unsigned char *data, size_t si
 
   fd = open(part, O_WRONLY | O_CREAT | O_TRUNC, 0666);
   if (fd < 0) {
-    vafi_log("files", "cannot create %s (%d)", part, errno);
+    log_printf("files", "cannot create %s (%d)", part, errno);
     return -1;
   }
 
   if (write_all(fd, data, size) != 0) {
-    vafi_log("files", "cannot write %s (%d)", part, errno);
+    log_printf("files", "cannot write %s (%d)", part, errno);
     close(fd);
     unlink(part);
     return -1;
@@ -189,29 +189,29 @@ int vaf_files_install(const vaf_file *file, const unsigned char *data, size_t si
   /* Flushed before the rename, so a console that loses power here keeps the old
      file rather than an empty one. */
   if (fsync(fd) != 0) {
-    vafi_log("files", "warning: %s could not be flushed (%d)", part, errno);
+    log_printf("files", "warning: %s could not be flushed (%d)", part, errno);
   }
   close(fd);
 
   if (rename(part, target) != 0) {
-    vafi_log("files", "cannot replace %s (%d)", target, errno);
+    log_printf("files", "cannot replace %s (%d)", target, errno);
     unlink(part);
     return -1;
   }
 
-  vafi_log("files", "installed %s (%lu bytes)", target, (unsigned long)size);
+  log_printf("files", "installed %s (%lu bytes)", target, (unsigned long)size);
 
   /* The console prefers the pre-rendered .dds over the picture, so a stale one
      would keep the old art on screen. */
   if (file->stale[0] != '\0') {
-    char stale[VAF_PATH_MAX];
+    char stale[PATH_LEN];
 
     if ((size_t)snprintf(stale, sizeof(stale), "%s/%s", file->dir, file->stale) <
         sizeof(stale)) {
       if (unlink(stale) == 0) {
-        vafi_log("files", "removed %s", stale);
+        log_printf("files", "removed %s", stale);
       } else if (errno != ENOENT) {
-        vafi_log("files", "cannot remove %s (%d)", stale, errno);
+        log_printf("files", "cannot remove %s (%d)", stale, errno);
       }
     }
   }

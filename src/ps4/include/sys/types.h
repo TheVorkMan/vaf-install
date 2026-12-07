@@ -1,6 +1,6 @@
 /* The types the payload's headers and main.c name, and nothing else. */
-#ifndef VAF_SYS_TYPES_H
-#define VAF_SYS_TYPES_H
+#ifndef PS4_SYS_TYPES_H
+#define PS4_SYS_TYPES_H
 
 #include <stddef.h>
 #include <stdint.h>

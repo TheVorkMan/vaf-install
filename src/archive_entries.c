@@ -18,7 +18,7 @@ static const char *base_name(const char *name)
 }
 
 struct picker {
-  vaf_archive_entry *entries;
+  archive_entry *entries;
   size_t count;
 };
 
@@ -29,7 +29,7 @@ static int take_entry(void *user, const char *name, const unsigned char *data, s
   size_t i;
 
   for (i = 0; i < picker->count; i++) {
-    vaf_archive_entry *entry = &picker->entries[i];
+    archive_entry *entry = &picker->entries[i];
 
     if (entry->data != NULL) continue;
     if (strcmp(name, entry->name) != 0 && strcmp(base, entry->name) != 0) continue;
@@ -45,12 +45,12 @@ static int take_entry(void *user, const char *name, const unsigned char *data, s
   return 0;
 }
 
-int vaf_archive_entries_pick(const unsigned char *zip, size_t zip_size,
-                             vaf_archive_entry *entries, size_t count,
-                             char *err, size_t err_size)
+int archive_entries_pick(const unsigned char *zip, size_t zip_size,
+                         archive_entry *entries, size_t count,
+                         char *err, size_t err_size)
 {
   struct picker picker;
-  vz_ctx ctx;
+  zip_ctx ctx;
   size_t i;
 
   for (i = 0; i < count; i++) {
@@ -67,5 +67,5 @@ int vaf_archive_entries_pick(const unsigned char *zip, size_t zip_size,
   ctx.files = 0;
   ctx.bytes = 0;
 
-  return vz_extract(zip, zip_size, &ctx, err, err_size);
+  return zip_extract(zip, zip_size, &ctx, err, err_size);
 }

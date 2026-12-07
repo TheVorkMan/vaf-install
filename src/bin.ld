@@ -10,7 +10,7 @@ SECTIONS
 {
   . = 0;
 
-  .entry : { *(.vaf_entry) }
+  .entry : { *(.entry) }
   .text : { *(.text .text.*) }
   .rodata : { *(.rodata .rodata.*) }
   .data.rel.ro : { *(.data.rel.ro .data.rel.ro.*) }

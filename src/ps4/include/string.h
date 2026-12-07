@@ -1,6 +1,6 @@
 /* The string functions the decoder and the zip reader use. */
-#ifndef VAF_STRING_H
-#define VAF_STRING_H
+#ifndef PS4_STRING_H
+#define PS4_STRING_H
 
 #include <stddef.h>
 

@@ -1,6 +1,6 @@
 /* File descriptors, as the payload uses them. */
-#ifndef VAF_UNISTD_H
-#define VAF_UNISTD_H
+#ifndef PS4_UNISTD_H
+#define PS4_UNISTD_H
 
 #include <stddef.h>
 #include <sys/types.h>

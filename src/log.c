@@ -11,13 +11,13 @@
 
 static int log_fd = -1;
 
-int vafi_log_open(const char *path, int append)
+int log_open(const char *path, int append)
 {
   log_fd = open(path, O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC), 0666);
   return log_fd >= 0 ? 0 : -1;
 }
 
-void vafi_log(const char *tag, const char *fmt, ...)
+void log_printf(const char *tag, const char *fmt, ...)
 {
   char body[448];
   char line[512];
@@ -37,7 +37,7 @@ void vafi_log(const char *tag, const char *fmt, ...)
   }
 }
 
-void vafi_log_close(void)
+void log_close(void)
 {
   if (log_fd >= 0) close(log_fd);
   log_fd = -1;

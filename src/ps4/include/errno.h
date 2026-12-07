@@ -1,7 +1,7 @@
 /* errno the way FreeBSD spells it: a function, so a system call stub can set
    the caller's value without a global the linker would have to relocate. */
-#ifndef VAF_ERRNO_H
-#define VAF_ERRNO_H
+#ifndef PS4_ERRNO_H
+#define PS4_ERRNO_H
 
 int *__error(void);
 #define errno (*__error())

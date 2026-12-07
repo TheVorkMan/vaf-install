@@ -3,20 +3,21 @@
  * hand-made install, the size limits and the two download URLs. A folder or a
  * name changes here, not in the step that happens to use it.
  */
-#ifndef VAF_DEFAULTS_H
-#define VAF_DEFAULTS_H
+#ifndef DEFAULTS_H
+#define DEFAULTS_H
 
 #include <stddef.h>
 
-#ifndef VAF_ARCHIVE_URL
-#define VAF_ARCHIVE_URL NULL
+#ifndef ARCHIVE_URL
+#define ARCHIVE_URL NULL
 #endif
-#ifndef VAF_ARCHIVE_URL_2
-#define VAF_ARCHIVE_URL_2 NULL
+#ifndef ARCHIVE_URL_2
+#define ARCHIVE_URL_2 NULL
 #endif
 
 /* Where things live on the console. */
 #define APP_DIR "/user/download/CUSA00960"
+#define PATCH_DIR "/user/patch/CUSA00960"
 #define APPMETA_DIR "/user/appmeta/CUSA00960"
 #define SAVE_WORK_DIR "/data/vaf-install/work-dir"
 
@@ -53,6 +54,6 @@
 #define TILE_MAX (16u * 1024u * 1024u)
 
 /* The longest path this payload builds. */
-#define VAF_PATH_MAX 1024u
+#define PATH_LEN 1024u
 
 #endif

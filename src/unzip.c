@@ -28,8 +28,8 @@
 #define EOCD_SIZE 22
 #define MAX_COMMENT 65535
 #define NAME_MAX_LEN 512
-/* One entry of vz_extract cannot be larger than this; the whole archive is
-   capped by the caller, which reads it into memory first. vz_extract_file has
+/* One entry of zip_extract cannot be larger than this; the whole archive is
+   capped by the caller, which reads it into memory first. zip_extract_file has
    no such limit -- it never holds the entry. */
 #define MAX_ENTRY (64UL * 1024UL * 1024UL)
 
@@ -44,7 +44,7 @@ static unsigned long rd32(const unsigned char *p)
          ((unsigned long)p[2] << 16) | ((unsigned long)p[3] << 24);
 }
 
-static void say(vz_ctx *ctx, const char *text)
+static void say(zip_ctx *ctx, const char *text)
 {
   if (ctx->log) ctx->log(ctx->user, text);
 }
@@ -124,8 +124,8 @@ static int find_eocd(const unsigned char *zip, size_t zip_size, size_t *at)
   return -1;
 }
 
-int vz_extract(const unsigned char *zip, size_t zip_size, vz_ctx *ctx,
-               char *err, size_t err_size)
+int zip_extract(const unsigned char *zip, size_t zip_size, zip_ctx *ctx,
+                char *err, size_t err_size)
 {
   size_t eocd;
   size_t cd;
@@ -217,7 +217,7 @@ int vz_extract(const unsigned char *zip, size_t zip_size, vz_ctx *ctx,
       if (usize > 0) memcpy(out, zip + data_at, (size_t)usize);
     } else if (method == 8) {
       size_t got = 0;
-      if (vz_inflate(zip + data_at, (size_t)csize, out, (size_t)usize, &got) != 0 ||
+      if (inflate_buffer(zip + data_at, (size_t)csize, out, (size_t)usize, &got) != 0 ||
           got != (size_t)usize) {
         free(out);
         out = NULL;
@@ -246,9 +246,9 @@ int vz_extract(const unsigned char *zip, size_t zip_size, vz_ctx *ctx,
   return 0;
 }
 
-int vz_extract_file(const unsigned char *zip, size_t zip_size, const char *lookup,
-                    vz_sink_fn write, void *user,
-                    unsigned long long *out_size, char *err, size_t err_size)
+int zip_extract_file(const unsigned char *zip, size_t zip_size, const char *lookup,
+                     inflate_sink_fn write, void *user,
+                     unsigned long long *out_size, char *err, size_t err_size)
 {
   size_t eocd;
   size_t cd;
@@ -324,7 +324,7 @@ int vz_extract_file(const unsigned char *zip, size_t zip_size, const char *looku
       }
     } else if (method == 8) {
       size_t got = 0;
-      if (vz_inflate_stream(zip + data_at, (size_t)csize, write, user,
+      if (inflate_stream(zip + data_at, (size_t)csize, write, user,
                             (size_t)usize, &got) != 0 ||
           got != (size_t)usize) {
         return fail(err, err_size, "the entry did not decompress to its recorded size");

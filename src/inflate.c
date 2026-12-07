@@ -43,7 +43,7 @@ struct state {
   unsigned long bitbuf;      /* bits not yet used from the last byte read */
   int bitcnt;
 
-  vz_sink_fn sink;
+  inflate_sink_fn sink;
   void *user;
   unsigned char buf[OUTBUF];
   size_t pos;                /* bytes in buf */
@@ -371,9 +371,9 @@ static int dynamic(struct state *s)
   return codes(s, &lencode, &distcode);
 }
 
-int vz_inflate_stream(const unsigned char *src, size_t src_size,
-                      vz_sink_fn sink, void *user,
-                      size_t expected, size_t *out)
+int inflate_stream(const unsigned char *src, size_t src_size,
+                   inflate_sink_fn sink, void *user,
+                   size_t expected, size_t *out)
 {
   struct state *s = &g_state;
   int last;
@@ -432,8 +432,8 @@ static int memory_write(void *user, const unsigned char *data, size_t len)
   return 0;
 }
 
-int vz_inflate(const unsigned char *src, size_t src_size,
-               unsigned char *dst, size_t dst_size, size_t *out)
+int inflate_buffer(const unsigned char *src, size_t src_size,
+                   unsigned char *dst, size_t dst_size, size_t *out)
 {
   struct memory m;
 
@@ -443,7 +443,7 @@ int vz_inflate(const unsigned char *src, size_t src_size,
   m.size = dst_size;
   m.used = 0;
 
-  if (vz_inflate_stream(src, src_size, memory_write, &m, dst_size, NULL) != 0) return -1;
+  if (inflate_stream(src, src_size, memory_write, &m, dst_size, NULL) != 0) return -1;
 
   *out = m.used;
   return 0;

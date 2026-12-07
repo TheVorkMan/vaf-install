@@ -6,6 +6,7 @@
 #   ./build.sh http://192.168.1.10:8000/vaf.zip https://example.com/vaf.zip
 #                                                  # ... plus a fallback URL
 #   ./build.sh --with-save                         # also patch the console's save
+#   ./build.sh --with-guard                        # also lock the patch against updates
 #   ./build.sh --with-elf                          # also build the .elf, not just the .bin
 #
 # Without --with-save the payload only writes, unpacks, copies and deletes
@@ -18,14 +19,16 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 WITH_SAVE=0
+WITH_GUARD=0
 WITH_ELF=0
 URLS=()
 for arg in "$@"; do
   case "$arg" in
     --with-save) WITH_SAVE=1 ;;
+    --with-guard) WITH_GUARD=1 ;;
     --with-elf) WITH_ELF=1 ;;
     -h|--help)
-      echo "usage: $0 [--with-save] [--with-elf] [archive-url [fallback-url]]"
+      echo "usage: $0 [--with-save] [--with-guard] [--with-elf] [archive-url [fallback-url]]"
       exit 0
       ;;
     -*)
@@ -56,6 +59,9 @@ fi
 if [ "$WITH_SAVE" = 1 ]; then
   flags+=("WITH_SAVE=1")
 fi
+if [ "$WITH_GUARD" = 1 ]; then
+  flags+=("WITH_GUARD=1")
+fi
 if [ "$WITH_ELF" = 1 ]; then
   flags+=("WITH_ELF=1")
 fi
@@ -79,6 +85,11 @@ if [ "$WITH_SAVE" = 1 ]; then
   echo "==> save step: built in"
 else
   echo "==> save step: not built in (--with-save to add it)"
+fi
+if [ "$WITH_GUARD" = 1 ]; then
+  echo "==> update guard: built in"
+else
+  echo "==> update guard: not built in (--with-guard to add it)"
 fi
 if [ "$WITH_ELF" != 1 ]; then
   echo "==> elf: not built (--with-elf to add it)"

@@ -30,20 +30,20 @@ static notify_function resolve(void)
 {
   notify_function found = NULL;
 
-  if (vaf_syscall(VAF_SYS_dynlib_dlsym, VAF_HANDLE_LIBKERNEL,
+  if (syscall6(SYS_DYNLIB_DLSYM, HANDLE_LIBKERNEL,
                   (long)"sceKernelSendNotificationRequest", (long)&found, 0, 0, 0) == 0 &&
       found != NULL) {
     return found;
   }
 
   found = NULL;
-  (void)vaf_syscall(VAF_SYS_dynlib_dlsym, VAF_HANDLE_SELF,
+  (void)syscall6(SYS_DYNLIB_DLSYM, HANDLE_SELF,
                     (long)"sceKernelSendNotificationRequest", (long)&found, 0, 0, 0);
 
   return found;
 }
 
-void vafi_notify(const char *fmt, ...)
+void notify(const char *fmt, ...)
 {
   notify_request request;
   size_t prefix = sizeof(NOTIFY_PREFIX) - 1;
@@ -53,7 +53,7 @@ void vafi_notify(const char *fmt, ...)
     send_notification = resolve();
     resolved = 1;
     if (send_notification == NULL) {
-      vafi_log("notify", "this console has no sceKernelSendNotificationRequest");
+      log_printf("notify", "this console has no sceKernelSendNotificationRequest");
     }
   }
 
@@ -67,6 +67,6 @@ void vafi_notify(const char *fmt, ...)
   va_end(args);
 
   if (send_notification(NOTIFY_DEVICE, &request, sizeof(request), 0) != 0) {
-    vafi_log("notify", "the console did not show: %s", request.text);
+    log_printf("notify", "the console did not show: %s", request.text);
   }
 }

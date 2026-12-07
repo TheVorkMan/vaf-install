@@ -1,7 +1,7 @@
 /* Only the formatting the payload uses: there are no streams in here, the
    payload has no terminal. */
-#ifndef VAF_STDIO_H
-#define VAF_STDIO_H
+#ifndef PS4_STDIO_H
+#define PS4_STDIO_H
 
 #include <stdarg.h>
 #include <stddef.h>

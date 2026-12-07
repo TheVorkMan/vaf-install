@@ -31,10 +31,10 @@ void *malloc(size_t size)
   if (size == 0) size = 1;
   body = (size + 15u) & ~(size_t)15u;
 
-  block = (struct block *)vaf_syscall(VAF_SYS_mmap, 0,
+  block = (struct block *)syscall6(SYS_MMAP, 0,
                                       (long)(sizeof(*block) + body),
-                                      VAF_PROT_READ | VAF_PROT_WRITE,
-                                      VAF_MAP_PRIVATE | VAF_MAP_ANON, -1, 0);
+                                      PROT_READ | PROT_WRITE,
+                                      MAP_PRIVATE | MAP_ANON, -1, 0);
   if (block == MAP_FAILED || block == NULL) {
     errno = ENOMEM;
     return NULL;
@@ -52,5 +52,5 @@ void free(void *ptr)
   if (ptr == NULL) return;
 
   block = (struct block *)ptr - 1;
-  vaf_syscall(VAF_SYS_munmap, (long)block, (long)block->mapped, 0, 0, 0, 0);
+  syscall6(SYS_MUNMAP, (long)block, (long)block->mapped, 0, 0, 0, 0);
 }
